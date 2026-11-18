@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/* 시안(APRO 관계자 대시보드 시안, ADR-021): 밝은 회색 바탕 + 흰 작업 카드, 남색 글자, 노란 포인트 1색 */
+@theme {
+  --color-ink: #2c4059; /* 기본 글자·주 버튼 */
+  --color-ink-soft: #3e5168;
+  --color-muted: #5b6878; /* 보조 글자 (흰 바탕 4.5:1 이상) */
+  --color-line: #e2e6ec;
+  --color-line-soft: #eef0f4;
+  --color-canvas: #f2f4f7; /* 앱 바탕 */
+  --color-panel: #f8f9fb; /* 옆 패널 바탕 */
+  --color-brand: #ffd461; /* 노란 포인트 — 로고·선택 밑줄·정리 상태 칸 */
+  --color-brand-soft: #fff0c2; /* 선택된 메뉴·신규 */
+  --color-brand-ink: #6b4e00; /* 노란 바탕 위 글자 */
+
+  /* 기존 클래스 호환 — 주 버튼·링크는 남색 */
+  --color-accent: #2c4059;
+  --color-accent-dark: #1f2e40;
+  --color-accent-light: #fff0c2;
+  --color-accent-soft: #fff0c2;
+  --color-side: #2c4059;
+  --font-sans: "Noto Sans KR", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-serif: "Gowun Batang", "Noto Serif KR", serif;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+/* 아이콘만 있는 버튼의 설명 — 마우스를 올리거나 키보드로 가면 바로 뜬다 (ADR-030).
+   data-tip="설명", 화면 가장자리 버튼은 data-tip-align="start|end"로 안쪽에 붙인다. */
+[data-tip] {
+  position: relative;
+}
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  white-space: nowrap;
+  pointer-events: none;
+  border-radius: 6px;
+  background: var(--color-ink);
+  color: #fff;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+[data-tip-align="start"]:hover::after,
+[data-tip-align="start"]:focus-visible::after {
+  left: 0;
+  transform: none;
+}
+[data-tip-align="end"]:hover::after,
+[data-tip-align="end"]:focus-visible::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}

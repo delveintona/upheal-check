@@ -1,0 +1,5 @@
+# make-samples.mjs --long N 으로 만든 긴 시험 파일 (용량이 커서 올리지 않음)
+ko-statement-scan-*p.pdf
+ko-statement-scan-*p.truth.txt
+# 측정하면서 저장한 OCR 결과
+*.ocr.txt

@@ -1,0 +1,8 @@
+# 줄바꿈을 바꾸면 깨지는 파일 — git이 텍스트로 보고 CRLF로 바꾸지 않게 한다.
+*.pdf  binary
+*.docx binary
+*.xlsx binary
+*.hwp  binary
+*.png  binary
+*.jpg  binary
+*.ico  binary
