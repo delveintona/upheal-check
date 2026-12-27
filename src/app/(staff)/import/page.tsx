@@ -17,7 +17,7 @@ export default function ImportPage() {
       <p className="mt-1 text-sm text-muted">
         구글 드라이브에 새로 들어온 인테이크입니다. 원문과 분류 제안을 확인하고 저장한 것만 접수 사건이 됩니다.
       </p>
-      <Suspense fallback={<PageLoading className="mt-6" label="드라이브를 확인하는 중" />}>
+      <Suspense fallback={<PageLoading className="mt-6" label="드라이브를 확인하는 중" message="구글 드라이브에서 새 사건을 확인하고 있습니다. 시간이 조금 걸리니 잠시만 기다려 주세요." />}>
         <ImportContent />
       </Suspense>
     </div>

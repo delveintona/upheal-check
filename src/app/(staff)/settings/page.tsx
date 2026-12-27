@@ -5,20 +5,22 @@ import { portalEnabled } from "@/lib/applicant";
 import { InstallApp } from "@/components/pwa";
 import { getDriveSettings, listStaffRequests } from "@/lib/organizations";
 import { DriveFolderForm, StaffRequestList } from "./admin-panels";
+import { DriveLink } from "./drive-link";
 
-export default function SettingsPage() {
+export default function SettingsPage({ searchParams }: { searchParams: Promise<{ drive?: string }> }) {
   return (
     <div className="space-y-6 p-6">
       <h1 className="text-2xl font-bold text-ink">설정</h1>
       <Suspense fallback={<PageLoading variant="form" />}>
-        <SettingsContent />
+        <SettingsContent searchParams={searchParams} />
       </Suspense>
     </div>
   );
 }
 
-async function SettingsContent() {
+async function SettingsContent({ searchParams }: { searchParams: Promise<{ drive?: string }> }) {
   const user = await requireStaff();
+  const { drive: driveStatus } = await searchParams;
   // 가입 신청 목록은 관리자에게만 (ADR-041)
   const [portal, requests, drive] = await Promise.all([
     portalEnabled(),
@@ -38,7 +40,7 @@ async function SettingsContent() {
       </Section>
 
       {requests && (
-        <Section title="가입 신청">
+        <Section title={`가입 신청${requests.length > 0 ? ` · 승인 대기 ${requests.length}건` : ""}`}>
           <StaffRequestList requests={requests} orgName={user.orgName ?? "우리 단체"} />
         </Section>
       )}
@@ -74,6 +76,11 @@ async function SettingsContent() {
         ) : (
           <p className="px-4 py-3 text-muted">폴더 연결은 단체 관리자가 바꿉니다.</p>
         )}
+      </Section>
+
+      {/* 내 구글 계정 권한으로 올리기 (ADR-071) */}
+      <Section title="내 구글 드라이브">
+        <DriveLink userId={user.id} status={driveStatus} />
       </Section>
 
       <Section title="앱으로 설치">

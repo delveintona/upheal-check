@@ -1,3 +1,5 @@
+import type { Stage } from "./procedure";
+
 export const STATUSES = ["new", "reviewing", "needs_info", "in_progress", "closed"] as const;
 export type Status = (typeof STATUSES)[number];
 
@@ -11,6 +13,11 @@ export type IntakeTag = {
   country: string | null;
   reason: Reason | null;
   occurred_year: number | null; // 발생 연도 (ADR-041)
+  // 어필 설문 반영 (ADR-051) — 마이그레이션 전에는 없다
+  procedure_stage?: Stage | null;
+  decision_notified_on?: string | null;
+  residence_status?: string | null;
+  residence_expires_on?: string | null;
   extra: Record<string, unknown>;
   tagged_at: string;
 };
@@ -26,7 +33,11 @@ export type IntakeListItem = {
   is_detained: boolean;
   assignee_id?: string | null;
   assignee: { name: string } | null;
-  tag: (Pick<IntakeTag, "country" | "reason"> & { extra?: Record<string, unknown> }) | null;
+  tag:
+    | (Pick<IntakeTag, "country" | "reason" | "procedure_stage" | "decision_notified_on" | "residence_status" | "residence_expires_on"> & {
+        extra?: Record<string, unknown>;
+      })
+    | null;
 };
 
 export type IntakeDetail = IntakeListItem & {

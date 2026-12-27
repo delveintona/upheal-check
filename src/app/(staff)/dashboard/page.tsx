@@ -5,9 +5,11 @@ import { Suspense } from "react";
 import { MyCasesButton } from "./my-cases-button";
 import { requireStaff } from "@/lib/dal";
 import { countByStatus, listIntakes } from "@/lib/intakes";
+import { listOpenInfoRequests } from "@/lib/info-requests";
+import { nearestDeadline, SOON_DAYS } from "@/lib/procedure";
+import { DeadlineList, type DeadlineItem } from "./deadline-list";
 import { MISSING, REASON_LABEL, STATUS_LABEL, todayInSeoul } from "@/lib/labels";
 import { countByWeek } from "@/lib/dashboard-stats";
-import { PANEL_MAX_TABS } from "@/lib/panel-limits";
 import { REASONS, type IntakeListItem, type Status } from "@/lib/types";
 
 // 대시보드 (시안 4, ADR-021) — 목록 데이터를 세기만 한다. 판단·요약 없음.
@@ -38,26 +40,18 @@ function daysBetween(from: string, to: string) {
   return Math.round((d(to) - d(from)) / 86400000);
 }
 
-function shiftMonth(day: string, n: number) {
-  const d = new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1 + n, +day.slice(8, 10)));
-  return d.toISOString().slice(0, 10);
-}
-
 const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
 
 async function DashboardContent() {
   const user = await requireStaff();
-  const all = await listIntakes();
+  // 서로 기다리지 않게 함께 부른다. 대시보드는 원문을 쓰지 않으므로 빼고 받는다
+  const [all, openReqs] = await Promise.all([listIntakes({}, { withText: false }), listOpenInfoRequests()]);
   const today = todayInSeoul();
   const open = all.filter((i) => i.status !== "closed");
   const counts = countByStatus(all);
 
   const monthStart = `${today.slice(0, 7)}-01`;
   const thisMonth = all.filter((i) => i.received_at && i.received_at >= monthStart && i.received_at <= today).length;
-  const lastStart = shiftMonth(monthStart, -1);
-  const lastSameDay = shiftMonth(today, -1);
-  const lastMonth = all.filter((i) => i.received_at && i.received_at >= lastStart && i.received_at <= lastSameDay).length;
-  const delta = thisMonth - lastMonth;
 
   const unassigned = open.filter((i) => !i.assignee);
   const mine = open
@@ -69,6 +63,29 @@ async function DashboardContent() {
     .reduce((a, b) => Math.max(a, b), -1);
   const detained = open.filter((i) => i.is_detained);
   const detainedUnassigned = detained.filter((i) => !i.assignee);
+
+  // 기한 — 입력된 최초 결과 통지일·체류 만료일에서 날수만 센다 (ADR-051)
+  const withDue = open
+    .map((i) => ({ i, d: nearestDeadline(i.tag, today) }))
+    .filter((x): x is { i: (typeof open)[number]; d: NonNullable<typeof x.d> } => x.d !== null)
+    .sort((a, b) => a.d.left - b.d.left);
+  const dueSoon = withDue.filter((x) => x.d.left <= SOON_DAYS);
+  const overdue = withDue.filter((x) => x.d.left < 0).length;
+  const noDates = open.length - withDue.length;
+  const dueItems: DeadlineItem[] = dueSoon.slice(0, 5).map(({ i, d }) => ({
+    id: i.id,
+    caseNo: i.case_no,
+    kind: d.kind,
+    dueOn: d.dueOn,
+    left: d.left,
+    assignee: i.assignee?.name ?? null,
+    detained: i.is_detained,
+  }));
+
+  // 보완 요청 — 열린 요청과 신청자가 답한 건
+  const answered = openReqs.filter((r) => r.responded_at).length;
+  const longestWait = openReqs.reduce((m, r) => Math.max(m, r.waiting_days), 0);
+  const requestCases = new Set(openReqs.map((r) => r.intake_id)).size;
 
   const weekly = countByWeek(all, today);
   const weeksTotal = weekly.buckets.reduce((n, b) => n + b.count, 0);
@@ -85,22 +102,49 @@ async function DashboardContent() {
             <p className="text-[13px] tabular-nums text-muted">{today.replaceAll("-", ".")} 기준</p>
             <h1 className="text-2xl font-bold leading-8">대시보드</h1>
             <p className="mt-1 text-sm text-muted">
-              이번 달 {thisMonth}건 접수 · 미배정 {unassigned.length}건
+              남은 사건 {open.length}건 · 이번 달 {thisMonth}건 접수 · 미배정 {unassigned.length}건
               {detainedUnassigned.length > 0 && ` 중 구금 표시 ${detainedUnassigned.map((i) => i.case_no).join(", ")}`}
             </p>
           </div>
           {/* 내가 맡은 종결 전 사건을 우측 패널의 사건 탭으로 연다 — 구금 표시 먼저, 그다음 오래 기다린 순 */}
-          <MyCasesButton ids={mine.slice(0, PANEL_MAX_TABS).map((i) => i.id)} total={mine.length} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/intakes/new" className="flex h-9 items-center whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-[13px] font-medium hover:bg-canvas">
+              사건 직접 작성
+            </Link>
+            <MyCasesButton total={mine.length} />
+          </div>
         </header>
 
-        <section aria-label="주요 건수" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {/* 먼저 처리할 일 — 기한 · 보완 요청 · 미배정 · 구금 (설문 3/3명이 원한 것, ADR-051) */}
+        <section aria-label="먼저 처리할 일" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Kpi
-            label="이번 달 접수"
-            value={thisMonth}
-            chip={<DeltaChip delta={delta} />}
-            note={`지난달 같은 기간 ${lastMonth}건`}
+            label="기한이 가까운 사건"
+            value={dueSoon.length}
+            chip={
+              overdue > 0 ? (
+                <Chip tone="alert">지난 {overdue}건</Chip>
+              ) : dueSoon.length > 0 ? (
+                <Chip tone="warn">{SOON_DAYS}일 이내</Chip>
+              ) : (
+                <Chip tone="ok">임박한 기한 없음</Chip>
+              )
+            }
+            note={noDates > 0 ? `기한 날짜 미입력 ${noDates}건` : "모든 남은 사건에 기한이 있습니다"}
+            alert={overdue > 0}
           />
-          <Kpi label="남은 사건" value={open.length} chip={<Chip tone="plain">보완 요청 {counts.needs_info}건</Chip>} note="종결 전 전체" href="/similar" />
+          <Kpi
+            label="보완 요청 · 미완료"
+            value={requestCases}
+            chip={
+              answered > 0 ? (
+                <Chip tone="warn">답변 {answered}건 확인</Chip>
+              ) : (
+                <Chip tone="plain">{openReqs.length > 0 ? `가장 오래 ${longestWait}일` : "열린 요청 없음"}</Chip>
+              )
+            }
+            note={`요청 ${openReqs.length}건 · 상태가 보완 요청인 사건 ${counts.needs_info}건`}
+            href="/needs-info"
+          />
           <Kpi
             label="미배정"
             value={unassigned.length}
@@ -127,13 +171,19 @@ async function DashboardContent() {
         </section>
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <Card title="주별 접수" note="최근 8주 · 월요일 시작">
-            <AreaChart buckets={weekly.buckets} />
-            <p className="mt-3 text-[13px] text-muted">
-              8주 합계 {weeksTotal}건
-              {weekly.older ? ` · 그 이전 ${weekly.older}건` : ""}
-              {weekly.missing ? ` · 접수일 미입력 ${weekly.missing}건` : ""}
-            </p>
+          <Card title="먼저 볼 사건" note={`기한 ${SOON_DAYS}일 이내 · 지난 사건 포함`}>
+            {dueItems.length > 0 ? (
+              <>
+                <DeadlineList items={dueItems} />
+                {dueSoon.length > dueItems.length && <p className="mt-2 text-[13px] text-muted">외 {dueSoon.length - dueItems.length}건 · 접수 사건 목록에서 볼 수 있습니다</p>}
+              </>
+            ) : (
+              <p className="py-6 text-sm text-muted">
+                {withDue.length === 0
+                  ? "기한이 계산된 사건이 없습니다. 사건 상세정보의 절차 정보에 최초 결과 통지일이나 체류 만료일을 입력하면 여기에 나타납니다."
+                  : `${SOON_DAYS}일 안에 기한이 오는 사건이 없습니다. 가장 가까운 기한은 ${withDue[0].i.case_no}의 ${withDue[0].d.dueOn}입니다.`}
+              </p>
+            )}
           </Card>
 
           <Card title="진행 현황" note={`종결 전 ${open.length}건`}>
@@ -168,15 +218,22 @@ async function DashboardContent() {
           </Card>
         </div>
 
-        {/* 보고서·후원 신청용 — 매일 보는 숫자가 아니라 가끔 한 번 쓰는 것이라 맨 아래에 따로 둔다 (ADR-048) */}
-        <div className={`${surface} flex flex-wrap items-center justify-between gap-3 px-6 py-4`}>
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold">보고서·후원 신청용 통계</h2>
-            <p className="mt-0.5 text-[13px] text-muted">연도별 접수·국가·사유·접수 경로를 한 장으로 모아 인쇄하거나 PDF로 저장합니다. 건수만 집계하며 사건 내용은 담기지 않습니다.</p>
-          </div>
-          <Link href="/report" className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-[#CBD2DC] bg-white px-4 text-[13px] font-medium leading-9 text-ink hover:bg-canvas">
-            통계 한 장 열기
-          </Link>
+        {/* 접수 추이와 보고서용 통계는 매일 보는 숫자가 아니라서 맨 아래에 둔다 (ADR-048·051) */}
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <Card title="주별 접수" note="최근 8주 · 월요일 시작">
+            <AreaChart buckets={weekly.buckets} />
+            <p className="mt-3 text-[13px] text-muted">
+              8주 합계 {weeksTotal}건
+              {weekly.older ? ` · 그 이전 ${weekly.older}건` : ""}
+              {weekly.missing ? ` · 접수일 미입력 ${weekly.missing}건` : ""}
+            </p>
+          </Card>
+          <Card title="보고서·후원 신청용 통계">
+            <p className="text-[13px] leading-5 text-muted">연도별 접수·국가·사유·접수 경로를 한 장으로 모아 인쇄하거나 PDF로 저장합니다. 건수만 집계하며 사건 내용은 담기지 않습니다.</p>
+            <Link href="/report" className="mt-4 inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-line-strong bg-white px-4 text-[13px] font-medium text-ink hover:bg-canvas">
+              통계 한 장 열기
+            </Link>
+          </Card>
         </div>
       </div>
     </div>
@@ -206,7 +263,7 @@ function Kpi({
     <>
       <p className="text-[13px] font-medium text-muted">{label}</p>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-x-2 gap-y-2">
-        <p className={`whitespace-nowrap text-[40px] font-semibold leading-none tracking-tight tabular-nums ${alert ? "text-[#B3262A]" : ""}`}>
+        <p className={`whitespace-nowrap text-[40px] font-semibold leading-none tracking-tight tabular-nums ${alert ? "text-danger" : ""}`}>
           {value}
           <span className="ml-1 text-base font-normal tracking-normal text-muted">건</span>
         </p>
@@ -227,26 +284,13 @@ function Kpi({
 
 const CHIP_TONE = {
   plain: "bg-line-soft text-ink-soft",
-  ok: "bg-[#E6F4EA] text-[#1F6B3A]",
+  ok: "bg-ok-soft text-ok",
   warn: "bg-[#FFF0C2] text-brand-ink",
-  alert: "bg-[#FDECEC] text-[#B3262A]",
+  alert: "bg-danger-soft text-danger",
 } as const;
 
 function Chip({ tone, children }: { tone: keyof typeof CHIP_TONE; children: React.ReactNode }) {
   return <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${CHIP_TONE[tone]}`}>{children}</span>;
-}
-
-// 지난달 같은 기간과 건수 차이 — 많다고 좋고 적다고 나쁜 게 아니라서 색은 중립으로 둔다
-function DeltaChip({ delta }: { delta: number }) {
-  if (delta === 0) return <Chip tone="plain">지난달과 같음</Chip>;
-  return (
-    <Chip tone="plain">
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="mr-0.5 self-center" aria-hidden>
-        {delta > 0 ? <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" /> : <path d="M6 2v8M2.5 6.5 6 10l3.5-3.5" />}
-      </svg>
-      {Math.abs(delta)}건 {delta > 0 ? "많음" : "적음"}
-    </Chip>
-  );
 }
 
 function Card({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
@@ -265,26 +309,6 @@ function Card({ title, note, children }: { title: string; note?: string; childre
 
 type Bucket = { key: string; label: string; count: number };
 
-// 부드러운 곡선(Catmull-Rom → 베지어). 좌표는 0~100 안
-function smooth(pts: [number, number][]) {
-  if (pts.length < 2) return "";
-  let d = `M${pts[0][0]},${pts[0][1]}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] ?? pts[i];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[i + 2] ?? p2;
-    // 0건 아래·최대 위로 곡선이 넘치지 않게 세로 방향 제어점을 두 끝 점 사이로 묶는다
-    const lo = Math.min(p1[1], p2[1]);
-    const hi = Math.max(p1[1], p2[1]);
-    const clamp = (y: number) => Math.min(hi, Math.max(lo, y));
-    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, clamp(p1[1] + (p2[1] - p0[1]) / 6)];
-    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, clamp(p2[1] - (p3[1] - p1[1]) / 6)];
-    d += ` C${c1[0].toFixed(2)},${c1[1].toFixed(2)} ${c2[0].toFixed(2)},${c2[1].toFixed(2)} ${p2[0]},${p2[1]}`;
-  }
-  return d;
-}
-
 function AreaChart({ buckets }: { buckets: Bucket[] }) {
   const max = Math.max(4, ...buckets.map((b) => b.count));
   const top = Math.ceil(max / 4) * 4; // 눈금이 정수로 떨어지게
@@ -292,7 +316,8 @@ function AreaChart({ buckets }: { buckets: Bucket[] }) {
   const X0 = 5;
   const X1 = 95;
   const pts: [number, number][] = buckets.map((b, i) => [X0 + (n > 1 ? (i / (n - 1)) * (X1 - X0) : 0), 92 - (b.count / top) * 80]);
-  const line = smooth(pts);
+  // 주 사이의 값을 지어내지 않게 직선으로 잇는다 (곡선은 없는 값을 그린다)
+  const line = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
   const area = `${line} L${pts[n - 1][0]},100 L${pts[0][0]},100 Z`;
   const label = `최근 8주 주별 접수: ${buckets.map((b) => `${b.label} ${b.count}건`).join(", ")}`;
 
@@ -303,7 +328,7 @@ function AreaChart({ buckets }: { buckets: Bucket[] }) {
         {[0, 1, 2, 3, 4].map((g) => (
           <span
             key={g}
-            className="absolute -left-7 w-5 -translate-y-1/2 text-right text-[11px] tabular-nums text-muted"
+            className="absolute -left-7 w-5 -translate-y-1/2 text-right text-xs tabular-nums text-muted"
             style={{ top: `${92 - g * 20}%` }}
             aria-hidden
           >
@@ -311,16 +336,10 @@ function AreaChart({ buckets }: { buckets: Bucket[] }) {
           </span>
         ))}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden>
-          <defs>
-            <linearGradient id="weekFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#FFD461" stopOpacity="0.55" />
-              <stop offset="100%" stopColor="#FFD461" stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
           {[0, 1, 2, 3, 4].map((g) => (
             <line key={g} x1="0" x2="100" y1={92 - g * 20} y2={92 - g * 20} stroke="#E8ECF2" strokeWidth="1" strokeDasharray={g === 0 ? undefined : "3 4"} vectorEffect="non-scaling-stroke" />
           ))}
-          <path d={area} fill="url(#weekFill)" />
+          <path d={area} fill="#FFD461" fillOpacity="0.14" />
           <path d={line} fill="none" stroke="#2C4059" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
         {/* 점은 HTML — SVG를 늘려도 찌그러지지 않게 */}
@@ -375,7 +394,7 @@ function Gauge({ value, label, caption, color, track }: { value: number; label: 
         </p>
       </div>
       <p className="mt-2 text-[13px] font-medium">{label}</p>
-      <p className="mt-0.5 text-center text-[11px] leading-4 text-muted">{caption}</p>
+      <p className="mt-0.5 text-center text-xs leading-4 text-muted">{caption}</p>
     </div>
   );
 }
@@ -411,7 +430,7 @@ function Donut({ parts, total }: { parts: Part[]; total: number }) {
         </svg>
         <p className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-[26px] font-semibold leading-none tabular-nums">{total}</span>
-          <span className="mt-1 text-[11px] text-muted">건</span>
+          <span className="mt-1 text-xs text-muted">건</span>
         </p>
       </div>
       <ul className="w-full space-y-1.5 text-sm">
@@ -504,7 +523,7 @@ function People({ open }: { open: IntakeListItem[] }) {
               <span className="text-right text-sm tabular-nums">
                 <span className="font-semibold">{v.n}</span>
                 <span className="text-muted">건</span>
-                {v.info > 0 && <span className="ml-1.5 rounded-full bg-[#FFE9DC] px-1.5 py-px text-[11px] font-semibold text-[#A8501F]">보완 {v.info}</span>}
+                {v.info > 0 && <span className="ml-1.5 rounded-full bg-[#FFE9DC] px-1.5 py-px text-xs font-semibold text-[#A8501F]">보완 {v.info}</span>}
               </span>
             </li>
           );

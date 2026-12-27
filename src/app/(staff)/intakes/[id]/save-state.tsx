@@ -103,7 +103,7 @@ export function SaveStatus({ scope, intakeId, block }: { scope: string; intakeId
     );
   if (at)
     return (
-      <span role="status" className="text-xs text-[#1F6B3A]">
+      <span role="status" className="text-xs text-ok">
         저장됨 · {hhmm.format(new Date(at))}
       </span>
     );

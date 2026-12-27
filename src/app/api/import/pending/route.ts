@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { staffOrResponse } from "@/lib/api";
-import { listDrive } from "@/lib/intake-import";
+import { dropDriveListCache, listDrive } from "@/lib/intake-import";
 import { importedDriveIds } from "@/lib/intakes";
 
 // GET /api/import/pending — 드라이브에서 아직 인테이크로 가져오지 않은 사건(사건 폴더) 수 (상단 새로고침, ADR-021)
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await staffOrResponse();
   if ("response" in auth) return auth.response;
+  // ?fresh=1 — 위쪽 새로고침을 눌렀을 때: 기억해 둔 드라이브 목록을 버리고 다시 부른다
+  if (new URL(request.url).searchParams.get("fresh") === "1") dropDriveListCache();
 
   try {
     const list = await listDrive();

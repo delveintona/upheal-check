@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ITEM_LABELS } from "@/lib/classify";
-import { CELL_ITEMS } from "@/lib/detail-focus";
 import { MISSING, REASON_LABEL, STATUS_LABEL } from "@/lib/labels";
 import { REASONS } from "@/lib/types";
-import { nextReqView, nextSort, parseReqView, parseSort, sortNote, sortParam, sortRows, type ReqView, type Sort, type SortKey } from "@/lib/case-sort";
+import { nextSort, parseSort, sortNote, sortParam, sortRows, type Sort, type SortKey } from "@/lib/case-sort";
+import { deadlineText } from "@/lib/procedure";
 import type { CaseRow } from "@/lib/case-rows";
 import { AssignButton, PILL, onRowClick, usePanel } from "./case-panel";
-import { CompactControls, ReqCell, ReqViewButton, SortHeader } from "./case-board-columns";
+import { CompactControls, DueCell, ReadyCell, SortHeader } from "./case-board-columns";
 
 // 사건 목록 — 시안 1~3 (ADR-021·022). 배정된 사건·접수 사건·과거 사건·찾기 결과가 같이 쓴다.
 // 사건 줄 어디를 눌러도 공통 가운데 패널(case-panel.tsx)에 탭으로 열린다 — 원본·관련 사건·상세정보는 패널 안에서 고른다 (ADR-027).
@@ -27,7 +26,7 @@ export type BoardInitial = {
   show?: string; // 요건 표시 (missing · found)
 };
 
-const TINTS = ["bg-brand-soft text-brand-ink", "bg-[#E4E9F0] text-ink", "bg-[#FDE7DC] text-[#A3461A]", "bg-[#FDE3E3] text-[#B3262A]"];
+const TINTS = ["bg-line-soft text-ink-soft"]; // 담당자 아이콘은 사람을 구분하는 표시일 뿐이라 색을 쓰지 않는다 (ADR-052)
 function tintOf(name: string) {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -37,10 +36,10 @@ function tintOf(name: string) {
 // 넓을 때의 표 칸 — 모든 칸이 fr 비율로 함께 늘고 준다. 가운데 패널을 숨겨 목록이 넓어져도 첫 칸만 늘고 나머지가 오른쪽에 붙어 있지 않게 (ADR-034).
 // 최솟값 합 + 칸 사이·좌우 여백이 720px 안에 들어가게 맞췄다.
 const GRID: Record<Scope, string> = {
-  mine: "@[720px]:grid-cols-[minmax(160px,2.2fr)_minmax(200px,2fr)_minmax(96px,0.9fr)_minmax(80px,0.7fr)]",
-  open: "@[720px]:grid-cols-[minmax(140px,2.2fr)_minmax(184px,2fr)_minmax(104px,1fr)_minmax(92px,0.9fr)_minmax(72px,0.7fr)]",
-  all: "@[720px]:grid-cols-[minmax(140px,2.2fr)_minmax(184px,2fr)_minmax(104px,1fr)_minmax(92px,0.9fr)_minmax(72px,0.7fr)]",
-  closed: "@[720px]:grid-cols-[minmax(160px,2.4fr)_minmax(92px,1fr)_minmax(92px,1fr)_minmax(72px,0.8fr)_minmax(104px,1.2fr)]",
+  mine: "@[780px]:grid-cols-[minmax(150px,2.2fr)_minmax(184px,2fr)_minmax(92px,0.9fr)_minmax(148px,1fr)]",
+  open: "@[780px]:grid-cols-[minmax(128px,2.2fr)_minmax(168px,2fr)_minmax(96px,1fr)_minmax(88px,0.9fr)_minmax(148px,1fr)]",
+  all: "@[780px]:grid-cols-[minmax(128px,2.2fr)_minmax(168px,2fr)_minmax(96px,1fr)_minmax(88px,0.9fr)_minmax(148px,1fr)]",
+  closed: "@[780px]:grid-cols-[minmax(160px,2.4fr)_minmax(92px,1fr)_minmax(92px,1fr)_minmax(72px,0.8fr)_minmax(104px,1.2fr)]",
 };
 // 좁을 때의 카드 칸 — 사건 | 상태, 요건(두 칸), 담당자 | 접수. 과거 사건은 사건, 접수일 · 종결일 · 걸린 기간, 담당자.
 const CARD: Record<Scope, string> = {
@@ -50,10 +49,10 @@ const CARD: Record<Scope, string> = {
   closed: "grid-cols-3",
 };
 // 카드에서만 보이는 칸 이름
-const CARD_LABEL = "block text-xs text-muted @[720px]:hidden";
+const CARD_LABEL = "block text-xs text-muted @[780px]:hidden";
 
-const btn = "h-[30px] whitespace-nowrap rounded-lg border border-[#CBD2DC] bg-white px-2.5 text-[13px] text-ink hover:bg-canvas";
-const field = "h-8 rounded-lg border border-[#CBD2DC] bg-white px-2 text-[13px] text-ink";
+const btn = "h-[30px] whitespace-nowrap rounded-lg border border-line-strong bg-white px-2.5 text-[13px] text-ink hover:bg-canvas";
+const field = "h-8 rounded-lg border border-line-strong bg-white px-2 text-[13px] text-ink";
 
 function daysBetween(from: string, to: string) {
   const d = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
@@ -84,14 +83,10 @@ export function CaseBoard({
   const [reason, setReason] = useState(initial.reason ?? "");
   const [assignee, setAssignee] = useState(initial.assignee ?? "");
   const [detainedOnly, setDetainedOnly] = useState(!!initial.detained);
-  // 머리글 정렬(한 번에 한 칸)과 요건 표시 — 과거 사건은 칸이 달라 쓰지 않는다
+  // 머리글 정렬(한 번에 한 칸) — 과거 사건은 칸이 달라 쓰지 않는다
   const [sortRaw, setSort] = useState<Sort>(() => parseSort(initial.order));
-  const [viewRaw, setView] = useState<ReqView>(() => parseReqView(initial.show));
   const sort = scope === "closed" ? null : sortRaw;
-  const view = scope === "closed" ? "off" : viewRaw;
   const onSort = (k: SortKey) => setSort((s) => nextSort(s, k));
-  const onView = () => setView(nextReqView);
-  const [hint, setHint] = useState<string | null>(null); // "구금 확인" 설명을 펼친 사건
 
   // 패널이 이 사건들을 열 수 있게 등록 (새로고침·배정 뒤에도 최신 값으로)
   useEffect(() => register(rows), [rows, register]);
@@ -109,11 +104,10 @@ export function CaseBoard({
     if (assignee) p.set("assignee", assignee);
     if (detainedOnly) p.set("detained", "1");
     if (sort) p.set("order", sortParam(sort));
-    if (view !== "off") p.set("show", view);
     const qs = p.toString();
     const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
     if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", next);
-  }, [tab, q, country, reason, assignee, detainedOnly, sort, view]);
+  }, [tab, q, country, reason, assignee, detainedOnly, sort]);
 
   const ago = (iso: string | null) => {
     if (!iso) return MISSING;
@@ -224,9 +218,8 @@ export function CaseBoard({
             (durations.length ? ` · 접수부터 종결까지 평균 ${Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)}일` : "")
           : `"${initial.q ?? ""}" 찾은 결과 ${narrowed.length}건`;
 
-  // 요건 이름을 누르면 그 사건 상세정보의 보완 요청 칸으로, 그 항목을 골라 둔 채 (ADR-034, detail-focus.ts)
-  // open은 세 번째 인자 focus를 받는다(case-panel.tsx). PanelState 타입에 focus가 들어가면 이 맞춤은 지워도 된다.
-  const pickItem = (id: string, i: number) => open(id, "detail", { section: "request", item: CELL_ITEMS[i] });
+  // "빠진 정보"를 누르면 그 사건 상세정보의 정리 항목 칸으로 (ADR-051, detail-focus.ts)
+  const pickTags = (id: string) => open(id, "detail", { section: "tags" });
 
   return (
     <div className="@container flex min-h-full flex-col">
@@ -255,7 +248,7 @@ export function CaseBoard({
 
       {scope !== "mine" && (
         <div className="flex flex-wrap items-center gap-2 px-6 pb-1.5 pt-3.5" data-link-menu="off">
-          <label className="flex h-8 w-60 max-w-full items-center gap-2 rounded-lg border border-[#CBD2DC] px-2.5 text-muted">
+          <label className="flex h-8 w-60 max-w-full items-center gap-2 rounded-lg border border-line-strong px-2.5 text-muted">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
               <circle cx="11" cy="11" r="7" />
               <path d="M21 21l-4.3-4.3" />
@@ -295,7 +288,7 @@ export function CaseBoard({
                 <option value="__none__">미배정</option>
               </select>
               <label className="flex h-8 items-center gap-1.5 whitespace-nowrap text-[13px]">
-                <input type="checkbox" checked={detainedOnly} onChange={(e) => setDetainedOnly(e.target.checked)} className="accent-[#B3262A]" />
+                <input type="checkbox" checked={detainedOnly} onChange={(e) => setDetainedOnly(e.target.checked)} className="accent-danger" />
                 구금만
               </label>
             </>
@@ -325,15 +318,14 @@ export function CaseBoard({
       {scope !== "closed" && (
         <p className="sr-only" aria-live="polite">
           {sortNote(sort)}
-          {view === "missing" ? " · 불충족 요건 표시" : view === "found" ? " · 충족 요건 표시" : ""}
         </p>
       )}
 
       <div className="min-h-0 grow">
-        {scope !== "closed" && <CompactControls sort={sort} onSort={onSort} view={view} onView={onView} />}
+        {scope !== "closed" && <CompactControls sort={sort} onSort={onSort} />}
         <div role="table" aria-label={heading}>
           <div role="rowgroup">
-            <div role="row" className={`hidden ${GRID[scope]} items-center gap-4 px-6 py-1.5 text-[13px] text-muted @[720px]:grid`}>
+            <div role="row" className={`hidden ${GRID[scope]} items-center gap-4 px-6 py-1.5 text-[13px] text-muted @[780px]:grid`}>
               {scope === "closed" ? (
                 <>
                   <div role="columnheader" className="flex h-7 items-center">사건</div>
@@ -345,8 +337,8 @@ export function CaseBoard({
               ) : (
                 <>
                   <SortHeader k="case" label="사건" sort={sort} onSort={onSort} />
-                  <div role="columnheader" className="flex min-w-0">
-                    <ReqViewButton view={view} onNext={onView} className="-mx-1.5" />
+                  <div role="columnheader" className="flex h-7 min-w-0 items-center">
+                    정리 현황
                   </div>
                   {scope !== "mine" && (
                     <div role="columnheader" className="flex h-7 items-center">
@@ -354,7 +346,7 @@ export function CaseBoard({
                     </div>
                   )}
                   <SortHeader k="status" label="상태" sort={sort} onSort={onSort} />
-                  <SortHeader k="received" label="접수" sort={sort} onSort={onSort} end />
+                  <SortHeader k="due" label="기한" sort={sort} onSort={onSort} end />
                 </>
               )}
             </div>
@@ -367,9 +359,9 @@ export function CaseBoard({
                   role="row"
                   data-case-row={r.id}
                   onClick={onRowClick(() => open(r.id))}
-                  className={`grid ${CARD[scope]} ${GRID[scope]} cursor-pointer items-start gap-x-3 gap-y-1.5 border-t border-line-soft px-6 py-3 @[720px]:min-h-[64px] @[720px]:items-center @[720px]:gap-4 @[720px]:py-0 ${activeId === r.id ? "bg-[#FFF7DC]" : "hover:bg-[#FAFBFC]"}`}
+                  className={`grid ${CARD[scope]} ${GRID[scope]} cursor-pointer items-start gap-x-3 gap-y-1.5 border-t border-line-soft px-6 py-3 @[780px]:min-h-[64px] @[780px]:items-center @[780px]:gap-4 @[780px]:py-0 ${activeId === r.id ? "bg-[#FFF7DC]" : "hover:bg-[#FAFBFC]"}`}
                 >
-                  <div role="cell" className={`min-w-0 @[720px]:py-2 ${scope === "closed" ? "col-span-3 @[720px]:col-span-1" : ""}`}>
+                  <div role="cell" className={`min-w-0 @[780px]:py-2 ${scope === "closed" ? "col-span-3 @[780px]:col-span-1" : ""}`}>
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-semibold">
                       {(scope === "open" || scope === "all") && (
                         <span className="flex w-4 shrink-0 justify-center">
@@ -387,16 +379,14 @@ export function CaseBoard({
                       <button type="button" onClick={() => open(r.id)} className="whitespace-nowrap hover:underline" aria-label={`${r.case_no} 열기`}>
                         {r.case_no}
                       </button>
-                      {r.detained && <span className="shrink-0 rounded-md bg-[#FDE3E3] px-1.5 py-px text-xs font-medium text-[#B3262A]">구금</span>}
+                      {r.detained && <span className="shrink-0 rounded-md bg-danger-soft px-1.5 py-px text-xs font-medium text-danger">구금</span>}
                       {!r.detained && r.detentionHint && r.status !== "closed" && (
                         // 툴팁에만 있던 설명을 눌러서도 볼 수 있게 — 키보드·터치 (ADR-034)
                         <button
                           type="button"
-                          onClick={() => setHint((h) => (h === r.id ? null : r.id))}
-                          aria-expanded={hint === r.id}
-                          aria-controls={`hint-${r.id}`}
-                          title={`원문의 "${r.detentionHint}" — 구금 여부를 확인하세요`}
-                          className="shrink-0 cursor-pointer rounded-md bg-[#FDE7DC] px-1.5 py-px text-xs font-medium text-[#A3461A] hover:ring-1 hover:ring-inset hover:ring-[#E9B08F]"
+                          onClick={() => open(r.id, "raw", { section: "hint" })}
+                          title={`원문의 "${r.detentionHint}" — 눌러서 원문의 그 위치를 봅니다`}
+                          className="shrink-0 cursor-pointer rounded-md bg-warn-soft px-1.5 py-px text-xs font-medium text-warn hover:ring-1 hover:ring-inset hover:ring-[#E9B08F]"
                         >
                           구금 확인
                         </button>
@@ -405,9 +395,19 @@ export function CaseBoard({
                     <p className="mt-1 truncate text-[13px] text-muted">
                       {r.country ?? "국가 미입력"} · {r.reasonLabel ?? "사유 미입력"} · {r.language ?? "언어 미입력"}
                     </p>
-                    {!r.detained && r.detentionHint && r.status !== "closed" && (
-                      <p id={`hint-${r.id}`} hidden={hint !== r.id} className="mt-1 text-xs text-[#A3461A]">
-                        원문에 &ldquo;{r.detentionHint}&rdquo; 낱말이 있습니다. 구금 여부를 확인하세요.
+                    {(r.openRequests > 0 || r.deadline) && (
+                      <p className="mt-1 flex flex-wrap gap-1 text-xs font-medium">
+                        {r.openRequests > 0 && (
+                          <span className="rounded-md bg-warn-soft px-1.5 py-px text-warn">보완 요청 중{r.openRequests > 1 ? ` ${r.openRequests}` : ""}</span>
+                        )}
+                        {r.deadline && (
+                          <span
+                            className={`rounded-md px-1.5 py-px ${r.deadline.left < 0 ? "bg-danger-soft text-danger" : r.deadline.left <= 14 ? "bg-warn-soft text-warn" : "bg-line-soft text-ink-soft"}`}
+                            title={`${r.deadline.kind} 기한 ${r.deadline.dueOn}`}
+                          >
+                            {deadlineText(r.deadline)}
+                          </span>
+                        )}
                       </p>
                     )}
                   </div>
@@ -432,13 +432,13 @@ export function CaseBoard({
                           <span className="text-muted">—</span>
                         )}
                       </div>
-                      <div role="cell" className="col-span-3 min-w-0 @[720px]:col-span-1">
+                      <div role="cell" className="col-span-3 min-w-0 @[780px]:col-span-1">
                         <Person name={r.assignee} />
                       </div>
                     </>
                   ) : (
                     <>
-                      <ReqCell cells={r.cells} view={view} onPick={(i) => pickItem(r.id, i)} className="col-span-2 @[720px]:col-span-1" />
+                      <ReadyCell ready={r.ready} onPick={() => pickTags(r.id)} className="col-span-2 @[780px]:col-span-1" />
                       {scope !== "mine" && (
                         <div role="cell" className="min-w-0 self-center">
                           {/* "나에게 배정"은 미배정 사건에서만 — 남이 맡은 사건을 가져오는 것은 관리자만 (ADR-041) */}
@@ -451,14 +451,13 @@ export function CaseBoard({
                           )}
                         </div>
                       )}
-                      <div role="cell" className="col-start-2 row-start-1 justify-self-end @[720px]:col-start-auto @[720px]:row-start-auto @[720px]:justify-self-start">
+                      <div role="cell" className="col-start-2 row-start-1 justify-self-end @[780px]:col-start-auto @[780px]:row-start-auto @[780px]:justify-self-start">
                         <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium ${PILL[r.status]}`}>
                           {STATUS_LABEL[r.status]}
                         </span>
                       </div>
-                      <div role="cell" className="col-start-2 self-center justify-self-end whitespace-nowrap text-right text-[13px] text-muted @[720px]:col-start-auto">
-                        <span className="@[720px]:hidden">접수 </span>
-                        {ago(r.received_at)}
+                      <div className="col-start-2 self-center justify-self-end @[780px]:col-start-auto">
+                        <DueCell id={r.id} deadline={r.deadline} title={`접수 ${ago(r.received_at)}`} />
                       </div>
                     </>
                   )}
@@ -510,24 +509,24 @@ function Legend({ scope }: { scope: Scope }) {
       >
         {scope !== "closed" && (
           <>
-            <dt className="font-medium text-ink">충족 요건 · 불충족 요건</dt>
+            <dt className="font-medium text-ink">정리 현황</dt>
             <dd>
-              칸 6개는 {ITEM_LABELS.join(" · ")}입니다. 원문에서 해당 낱말을 찾으면 충족 요건과 노란 칸, 못 찾으면 불충족 요건과 빨간 테두리
-              칸입니다. 낱말을 찾은 결과일 뿐 내용이 충분한지는 판단하지 않습니다. 머리글을 누를 때마다 전체, 불충족 요건, 충족 요건 순으로
-              칸에 보이는 요건이 바뀌고 사건 줄은 그대로입니다. 요건 이름을 누르면 그 사건 상세정보의 보완 요청 칸이 그 항목으로 열립니다. 배지
-              색은 6칸 모두 찾으면 초록, 4~5칸 노랑, 3칸 이하 빨강입니다.
+              정리 항목 5개(국가 · 사유 · 절차 단계 · 통지일 · 서류) 중 몇 개가 채워졌는지입니다. 칸이 비었는지만 보며 내용이 충분한지는 판단하지
+              않습니다. 빠진 정보를 누르면 그 사건 상세정보의 정리 항목 칸이 열립니다.
+            </dd>
+            <dt className="font-medium text-ink">보완 요청 중 · 기한</dt>
+            <dd>
+              열린 보완 요청이 있으면 상태와 상관없이 &ldquo;보완 요청 중&rdquo;이 붙습니다. 기한은 입력한 최초 결과 통지일 또는 체류 만료일에서 날수를 셉니다(14일
+              이내 주황, 지나면 빨강).
             </dd>
             <dt className="font-medium text-ink">정렬</dt>
             <dd>
-              사건 · 상태 · 접수 머리글을 누르면 정렬합니다. 한 번 더 누르면 반대로, 세 번째에는 기본 순서인 구금 먼저 · 최근 접수 순으로
-              돌아갑니다. 사건은 번호 순, 상태는 신규 → 검토 중 → 보완 요청 → 진행 중 순이고 같은 상태는 접수가 오래된 사건이 위입니다. 접수는
-              오래된 순이 먼저입니다. 목록이 좁으면 목록 위 정렬 줄을 씁니다.
-            </dd>
+              사건 · 상태 · 기한 머리글을 누르면 정렬합니다. 한 번 더 누르면 반대로, 세 번째에는 기본 순서인 구금 먼저 · 최근 접수 순으로 돌아갑니다. 기한은 가까운(이미 지난 것 포함) 사건이 먼저이고 기한이 없는 사건은 맨 아래입니다. 기한은 입력한 최초 결과 통지일(이의신청 기한 = 30일 뒤)이나 체류 만료일에서 날수를 셉니다. 기한이 없는 사건은 이 칸에서 바로 날짜를 넣을 수 있고, 접수일은 칸에 마우스를 올리면 보입니다. 목록이 좁으면 목록 위 정렬 줄을 씁니다.</dd>
           </>
         )}
         <dt className="font-medium text-ink">구금 · 구금 확인</dt>
         <dd>
-          <b className="font-medium text-[#B3262A]">구금</b>은 실무자가 구금 중으로 정한 사건, <b className="font-medium text-[#A3461A]">구금 확인</b>은
+          <b className="font-medium text-danger">구금</b>은 실무자가 구금 중으로 정한 사건, <b className="font-medium text-warn">구금 확인</b>은
           원문에 구금을 뜻하는 낱말이 있어 확인이 필요한 사건입니다. 확정된 것은 아니고, 구금 확인을 누르면 찾은 낱말이 보입니다. 종결 전 목록의
           기본 순서에서는 구금 사건이 맨 위에 옵니다.
         </dd>
@@ -535,8 +534,7 @@ function Legend({ scope }: { scope: Scope }) {
         <dd>신규 → 검토 중 → 보완 요청 → 진행 중 → 종결. 종결한 사건은 사건 기록 DB로 옮겨집니다.</dd>
         <dt className="font-medium text-ink">단축키</dt>
         <dd>
-          <kbd className={kbd}>j</kbd> <kbd className={kbd}>k</kbd> 다음·이전 사건 열기, <kbd className={kbd}>[</kbd> <kbd className={kbd}>]</kbd> 열어
-          둔 탭 옮기기, <kbd className={kbd}>x</kbd> 지금 탭 닫기. 글자를 입력하는 중에는 꺼집니다.
+          <kbd className={kbd}>j</kbd> <kbd className={kbd}>k</kbd> 다음·이전 사건 열기, <kbd className={kbd}>x</kbd> 지금 사건 닫기. 글자를 입력하는 중에는 꺼집니다.
         </dd>
       </dl>
     </div>
@@ -547,7 +545,7 @@ function Person({ name }: { name: string | null }) {
   if (!name) return <span className="text-[13px] text-muted">미배정</span>;
   return (
     <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[13px]">
-      <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${tintOf(name)}`}>
+      <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-semibold ${tintOf(name)}`}>
         {name.slice(0, 1)}
       </span>
       <span className="truncate">{name}</span>

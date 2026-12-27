@@ -9,7 +9,7 @@ import { decideRequest, saveDriveFolder, type AdminState } from "./actions";
 
 // 설정 화면의 관리자용 칸 (ADR-041). 관리자가 아니면 서버가 이 칸을 그리지 않고, 동작도 DB 함수가 다시 막는다.
 
-const btn = "h-8 whitespace-nowrap rounded-lg border border-[#CBD2DC] bg-white px-3.5 text-[13px] font-medium hover:bg-canvas disabled:opacity-60";
+const btn = "h-8 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-[13px] font-medium hover:bg-canvas disabled:opacity-60";
 const primary = "h-8 whitespace-nowrap rounded-lg bg-ink px-3.5 text-[13px] font-medium text-white hover:bg-accent-dark disabled:opacity-60";
 
 // 가입 신청 — 우리 단체로 신청한 승인 대기 계정. 승인하면 단체의 사건을 모두 보게 되므로 한 번 더 묻는다.

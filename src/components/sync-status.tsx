@@ -28,10 +28,10 @@ export function SyncStatus() {
   const [checking, setChecking] = useState(false);
   const [refreshing, startRefresh] = useTransition();
 
-  const check = useCallback(async () => {
+  const check = useCallback(async (fresh = false) => {
     setChecking(true);
     try {
-      const res = await fetch("/api/import/pending", { cache: "no-store" });
+      const res = await fetch(`/api/import/pending${fresh ? "?fresh=1" : ""}`, { cache: "no-store" });
       const data = (await res.json()) as Pending & { error?: string };
       setPending(res.ok ? data : { error: data.error ?? "드라이브를 확인하지 못했습니다" });
       // 건수는 사이드바 "확인 대기" 메뉴에 보인다 (ADR-033)
@@ -66,8 +66,8 @@ export function SyncStatus() {
       <button
         type="button"
         onClick={() => {
-          startRefresh(() => router.refresh());
-          void check();
+          // 드라이브 목록을 새로 받은 뒤에 화면을 다시 그린다 — 먼저 그리면 기억해 둔 옛 목록이 보인다
+          void check(true).then(() => startRefresh(() => router.refresh()));
         }}
         disabled={busy}
         aria-label="새로고침 — 화면 데이터와 구글 드라이브 새 파일 확인"

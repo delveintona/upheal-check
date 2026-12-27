@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BannerCarousel } from "@/components/banner-carousel";
+import { DotGlobe } from "@/components/dot-globe";
 import { SiteHeader } from "@/components/site-header";
 import { ACTIVITY_POSTS, bannerPosts } from "@/lib/activities";
 import { portalEnabled } from "@/lib/applicant";
@@ -18,60 +19,63 @@ export default function Home() {
   const posts = bannerPosts(ACTIVITY_POSTS);
   return (
     <LoginTransitionShell>
-      <div className="min-h-screen bg-canvas">
+      <div className="min-h-screen bg-white">
         <SiteHeader variant="home" />
 
-        <section className="border-b border-gray-200 bg-white">
-          <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-10 sm:px-8 sm:py-14 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            <div>
-              <p className="text-sm font-medium text-gray-500">난민 법률지원 실무자를 위한 인테이크 대시보드</p>
-              {/* 한국어가 낱말 중간에서 끊기지 않게 break-keep (좁은 화면에서 "요청/을"처럼 끊기던 것) */}
-              <h1 className="mt-3 text-balance break-keep text-[26px] font-bold leading-snug text-gray-900 sm:text-4xl sm:leading-snug">
-                흩어져 들어오는 조력 요청을 <br className="hidden sm:block" />한 화면에 모으고 분류합니다
+        <section className="overflow-x-clip">
+          <div className="mx-auto grid max-w-6xl items-center gap-x-10 gap-y-6 px-4 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_23rem] lg:py-10">
+            <div className="apro-in mx-auto flex w-full max-w-[27rem] flex-col items-center text-center lg:max-w-[28rem]">
+              <DotGlobe className="max-w-[min(100%,24rem)] lg:max-w-[min(100%,26rem)]" />
+              <h1 className="-mt-2 text-6xl font-extrabold leading-none tracking-tight text-[var(--apro-ink)] sm:text-7xl">
+                <span className="sr-only">아프로 </span>
+                <span className="text-[var(--apro-gold)]" aria-hidden>
+                  A
+                </span>
+                <span aria-hidden>pro</span>
               </h1>
-              <p className="mt-4 max-w-xl break-keep text-base leading-relaxed text-gray-600">
-                메일·폼·서류로 들어온 요청을 같은 항목으로 정리해, 검토를 기다리는 시간을 줄입니다. 반복되는 정리는 아프로가
-                맡고 판단은 실무자가 합니다.
-              </p>
-              <ul className="mt-5 flex flex-wrap gap-2 text-[13px] text-gray-700">
-                {PRINCIPLES.map((p) => (
-                  <li key={p} className="rounded-md bg-canvas px-2.5 py-1">
-                    {p}
-                  </li>
-                ))}
-              </ul>
+              <p className="mt-3 text-base text-[var(--apro-ink)] sm:text-lg">Accessible Platform for Rights &amp; Outreach</p>
+              <p className="mt-2 max-w-sm break-keep text-sm leading-relaxed text-[var(--apro-ink-soft)]">난민 법률지원 실무자를 위한 인테이크 대시보드</p>
             </div>
-            <StaffLogin />
+            <div className="apro-in apro-in-2 mx-auto w-full max-w-md lg:max-w-none">
+              <StaffLogin />
+            </div>
           </div>
         </section>
 
         <main>
-          <section id="features" aria-labelledby="features-title" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-10 sm:px-8">
-            <h2 id="features-title" className="text-lg font-bold text-gray-900">
+          <section id="features" aria-labelledby="features-title" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-14 sm:px-8">
+            <ul aria-label="원칙" className="mb-5 flex flex-wrap gap-2 text-[13px] text-[var(--apro-ink-soft)]">
+              {PRINCIPLES.map((p) => (
+                <li key={p} className="rounded-full bg-[var(--apro-cream-deep)] px-3 py-1">
+                  {p}
+                </li>
+              ))}
+            </ul>
+            <h2 id="features-title" className="text-lg font-bold text-[var(--apro-ink)]">
               핵심 기능
             </h2>
-            <ul className="mt-4 grid gap-4 sm:grid-cols-3">
+            <ul className="mt-5 grid gap-4 sm:grid-cols-3">
               {FEATURES.map((f) => (
-                <li key={f.title} className="rounded-xl border border-gray-200 bg-white p-5">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-soft text-brand-ink" aria-hidden>
+                <li key={f.title} className="rounded-2xl bg-[var(--apro-cream)] p-6">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--apro-gold-soft)] text-[var(--apro-gold-deep)]" aria-hidden>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                       <path d={f.icon} />
                     </svg>
                   </span>
-                  <h3 className="mt-3 font-semibold text-gray-900">{f.title}</h3>
-                  <p className="mt-1 text-sm leading-relaxed text-gray-600">{f.body}</p>
+                  <h3 className="mt-4 font-semibold text-[var(--apro-ink)]">{f.title}</h3>
+                  <p className="mt-1.5 break-keep text-sm leading-relaxed text-[var(--apro-ink-soft)]">{f.body}</p>
                 </li>
               ))}
             </ul>
           </section>
 
           {/* 부수 기능(유관기관·활동 소개)은 머리글에서 내려 이 섹션 하나로 모은다 (ADR-040) */}
-          <section id="partners" aria-labelledby="partners-title" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-12 sm:px-8">
-            <div className="rounded-xl border border-dashed border-gray-300 p-5">
-              <h2 id="partners-title" className="text-sm font-semibold text-gray-700">
+          <section id="partners" aria-labelledby="partners-title" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-16 sm:px-8">
+            <div className="border-t border-[var(--apro-line)] pt-8">
+              <h2 id="partners-title" className="text-lg font-bold text-[var(--apro-ink)]">
                 함께하는 곳
               </h2>
-              <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {ORG_CATEGORIES.filter((c) => c.slug !== "intake").map((c) => (
                   <li key={c.slug}>
                     <PartnerLink href={`/orgs/${c.slug}`} title={c.title} tagline={c.tagline} image={c.image} />
@@ -90,13 +94,13 @@ export default function Home() {
           </section>
         </main>
 
-        <footer className="border-t border-gray-200 bg-white">
+        <footer className="border-t border-[var(--apro-line)] bg-white">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-5 text-xs text-gray-500 sm:px-8">
             <p>아프로 APRO · 카카오 테크 포 임팩트 · 고려대학교 세종캠퍼스 Upheal팀</p>
             {/* 조력 요청·인테이크 폼은 난민 신청자용이라 머리글에서 빼고 여기 한 줄만 둔다 (ADR-040) */}
             <p>
               조력을 요청하려는 분은{" "}
-              <Link href="/orgs/intake" className="font-medium text-accent hover:underline">
+              <Link href="/orgs/intake" className="font-medium text-[var(--apro-gold-deep)] underline-offset-2 hover:underline">
                 조력 요청 창구 / For applicants →
               </Link>
             </p>
@@ -129,7 +133,7 @@ const FEATURES = [
 
 function PartnerLink({ href, title, tagline, image }: { href: string; title: string; tagline: string; image?: string }) {
   return (
-    <Link href={href} className="flex h-full items-center gap-3 rounded-lg bg-white p-3 ring-1 ring-gray-200 transition hover:ring-gray-400">
+    <Link href={href} className="flex h-full items-center gap-3 rounded-xl bg-white p-3 ring-1 ring-[var(--apro-line)] transition-colors hover:ring-[var(--apro-gold)] focus-visible:outline-2 focus-visible:outline-[var(--apro-gold)]">
       {image ? (
         <Image src={image} alt="" width={72} height={48} className="h-12 w-[72px] shrink-0 rounded object-cover" unoptimized />
       ) : (
@@ -151,17 +155,17 @@ function PartnerLink({ href, title, tagline, image }: { href: string; title: str
 // 신청자 안내는 포털이 열려 있을 때만 작게 보인다.
 function StaffLogin() {
   return (
-    <section id="staff-login" aria-labelledby="login-title" className="scroll-mt-20 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-      <h2 id="login-title" className="text-lg font-bold text-gray-900">
+    <section id="staff-login" aria-labelledby="login-title" className="scroll-mt-20 rounded-2xl border border-[var(--apro-line)] bg-white p-6 shadow-[0_1px_2px_rgb(120_90_20/0.06),0_12px_32px_-12px_rgb(120_90_20/0.18)]">
+      <h2 id="login-title" className="text-lg font-bold text-[var(--apro-ink)]">
         실무자 로그인
       </h2>
-      <p className="mb-5 mt-0.5 text-sm text-gray-500">로그인하면 담당 사건으로 이동합니다.</p>
+      <p className="mb-5 mt-0.5 text-sm text-gray-500">로그인하면 대시보드로 이동합니다.</p>
       <LoginForm />
-      <div className="mt-5 space-y-1.5 border-t border-gray-100 pt-4 text-xs leading-relaxed text-gray-500">
+      <div className="mt-5 space-y-1.5 border-t border-[var(--apro-line)] pt-4 text-xs leading-relaxed text-[var(--apro-ink-soft)]">
         {/* 단체를 골라 신청하면 그 단체 관리자가 승인한다 (ADR-041) */}
         <p>
           계정이 없으면{" "}
-          <Link href="/join" className="font-medium text-accent hover:underline">
+          <Link href="/join" className="font-medium text-[var(--apro-gold-deep)] underline-offset-2 hover:underline">
             실무자 가입 신청
           </Link>
           을 하세요. 단체 관리자가 승인하면 쓸 수 있습니다.
@@ -180,7 +184,7 @@ async function ApplicantNote() {
   return (
     <p>
       조력 요청 신청자도 여기서 로그인합니다. / Applicants for legal help sign in here.{" "}
-      <Link href="/signup" className="font-medium text-accent hover:underline">
+      <Link href="/signup" className="font-medium text-[var(--apro-gold-deep)] underline-offset-2 hover:underline">
         계정 만들기 / Create an account
       </Link>
     </p>

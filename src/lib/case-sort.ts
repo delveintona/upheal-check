@@ -4,13 +4,13 @@ import { STATUSES, type Status } from "./types";
 // 사건 목록 머리글 정렬과 충족/불충족 요건 표시 (ADR-034).
 // 브라우저에서 보이는 순서·글자만 바꾼다 — 사건 데이터는 건드리지 않는다.
 
-export type SortKey = "case" | "status" | "received";
+export type SortKey = "case" | "status" | "received" | "due";
 export type SortDir = "asc" | "desc";
 export type Sort = { key: SortKey; dir: SortDir } | null; // null = 기본 순서 (구금 먼저 · 최근 접수 순)
 export type ReqView = "off" | "missing" | "found"; // 요건 표시: 꺼짐 · 불충족 요건 · 충족 요건
 
 // 첫 클릭 방향 — 셋 다 오름차순(사건 번호 작은 순 · 업무 흐름 순 · 접수 오래된 순)
-const FIRST_DIR: Record<SortKey, SortDir> = { case: "asc", status: "asc", received: "asc" };
+const FIRST_DIR: Record<SortKey, SortDir> = { case: "asc", status: "asc", received: "asc", due: "asc" };
 
 // 같은 머리글: 첫 방향 → 반대 방향 → 해제. 다른 머리글: 그 머리글의 첫 방향으로 새로.
 export function nextSort(cur: Sort, key: SortKey): Sort {
@@ -29,7 +29,7 @@ export function sortParam(sort: Sort) {
   return sort ? `${sort.key}-${sort.dir}` : "";
 }
 export function parseSort(v: string | undefined): Sort {
-  const m = v?.match(/^(case|status|received)-(asc|desc)$/);
+  const m = v?.match(/^(case|status|received|due)-(asc|desc)$/);
   return m ? { key: m[1] as SortKey, dir: m[2] as SortDir } : null;
 }
 export function parseReqView(v: string | undefined): ReqView {
@@ -42,7 +42,7 @@ export function compareCaseNo(a: string, b: string) {
   return collator.compare(a, b);
 }
 
-type Sortable = { case_no: string; status: Status; received_at: string | null };
+type Sortable = { case_no: string; status: Status; received_at: string | null; deadline?: { left: number } | null };
 
 // 접수일(YYYY-MM-DD)로 비교. 접수일이 없는 사건은 방향과 상관없이 맨 아래.
 function byReceived(a: Sortable, b: Sortable, dir: SortDir) {
@@ -62,6 +62,13 @@ export function sortRows<T extends Sortable>(rows: T[], sort: NonNullable<Sort>)
         byReceived(a, b, "asc") ||
         compareCaseNo(a.case_no, b.case_no)
       );
+    if (sort.key === "due") {
+      // 기한이 가까운(지난 것 포함) 사건이 먼저. 기한이 없는 사건은 방향과 상관없이 맨 아래 (ADR-060)
+      const da = a.deadline?.left;
+      const db = b.deadline?.left;
+      if (da === undefined || db === undefined) return Number(da === undefined) - Number(db === undefined) || compareCaseNo(a.case_no, b.case_no);
+      return sign * (da - db) || compareCaseNo(a.case_no, b.case_no);
+    }
     return byReceived(a, b, sort.dir) || sign * compareCaseNo(a.case_no, b.case_no);
   });
 }
@@ -71,6 +78,7 @@ const SORT_NOTE: Record<SortKey, Record<SortDir, string>> = {
   case: { asc: "사건 번호 작은 순", desc: "사건 번호 큰 순" },
   status: { asc: "상태 흐름 순 · 같은 상태는 접수 오래된 순", desc: "상태 흐름 거꾸로 · 같은 상태는 접수 오래된 순" },
   received: { asc: "접수 오래된 순", desc: "접수 최근 순" },
+  due: { asc: "기한이 가까운 순 · 기한 없는 사건은 맨 아래", desc: "기한이 먼 순 · 기한 없는 사건은 맨 아래" },
 };
 export function sortNote(sort: Sort, closed = false) {
   if (!sort) return closed ? "최근 종결 순" : "구금 먼저 · 최근 접수 순";

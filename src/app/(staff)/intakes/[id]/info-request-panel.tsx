@@ -13,7 +13,7 @@ import { useAfterSave, useReportDirty } from "./save-state";
 const initial: FormState = { ok: false, message: null };
 
 // 지금 디자인(가운데 패널·확인 상자)과 같은 칸·버튼 모양 (ADR-030)
-const field = "w-full rounded-lg border border-[#CBD2DC] bg-white px-2.5 text-[13px] text-ink focus:border-ink focus:outline-none";
+const field = "w-full rounded-lg border border-line-strong bg-white px-2.5 text-[13px] text-ink focus:border-ink focus:outline-none";
 const badge = "rounded-md px-1.5 py-px text-xs font-medium";
 
 export function InfoRequestForm({
@@ -175,7 +175,7 @@ function RequestState({ request: r }: { request: InfoRequest }) {
     return <span className={`${badge} bg-[#EEF0F4] text-ink-soft`}>종료</span>;
   if (r.response_text)
     return (
-      <span className={`${badge} bg-[#E3F1E7] text-[#1F6B3A]`}>답변 도착 · 확인 필요</span>
+      <span className={`${badge} bg-ok-soft text-ok`}>답변 도착 · 확인 필요</span>
     );
   return (
     <span className={`${badge} bg-brand-soft text-brand-ink`}>답변 대기</span>

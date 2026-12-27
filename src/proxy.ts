@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // 앱 설치 파일(manifest·서비스 워커·아이콘·오프라인 안내)은 로그인 전에도 받아야 한다 (ADR-031)
 // /join: 실무자 가입 신청 (ADR-041)
-const PUBLIC_PATHS = ["/login", "/signup", "/join", "/orgs", "/welcome", "/about", "/activities", "/manifest.webmanifest", "/sw.js", "/offline.html", "/icons/"];
+const PUBLIC_PATHS = ["/login", "/signup", "/join", "/auth", "/orgs", "/welcome", "/about", "/activities", "/manifest.webmanifest", "/sw.js", "/offline.html", "/icons/"];
 
 // 세션 쿠키 갱신 + 비로그인 사용자를 로그인 화면으로 보낸다.
 // 최종 권한 판단(staff 여부)은 DAL과 RLS가 한다. 여기는 1차 관문일 뿐.
@@ -41,7 +41,7 @@ export async function proxy(request: NextRequest) {
   if (pathname === "/" || pathname === "/login") {
     if (!signedIn) return response;
     const url = request.nextUrl.clone();
-    url.pathname = "/mine";
+    url.pathname = "/dashboard";
     return NextResponse.redirect(url);
   }
 

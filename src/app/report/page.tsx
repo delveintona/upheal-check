@@ -22,7 +22,7 @@ export default function ReportPage({ searchParams }: { searchParams: Promise<Rec
 async function Report({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireStaff();
   const sp = await searchParams;
-  const all = await listIntakes();
+  const all = await listIntakes({}, { withText: false });
   const today = todayInSeoul();
   const thisYear = Number(today.slice(0, 4));
 
@@ -85,9 +85,9 @@ async function Report({ searchParams }: { searchParams: Promise<Record<string, s
               const max = Math.max(1, ...r.months);
               return (
                 <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                  <span className="text-[11px] font-medium tabular-nums">{n}</span>
+                  <span className="text-xs font-medium tabular-nums">{n}</span>
                   <div className={`w-full rounded-t bg-[#FFD461] ${exact}`} style={{ height: `${(n / max) * 100}%`, minHeight: n > 0 ? 3 : 0 }} />
-                  <span className="text-[11px] text-muted">{i + 1}월</span>
+                  <span className="text-xs text-muted">{i + 1}월</span>
                 </div>
               );
             })}
@@ -144,7 +144,7 @@ function Block({ title, note, children }: { title: string; note?: string; childr
     <section className="break-inside-avoid">
       <div className="mb-2 flex items-baseline justify-between gap-2 border-b border-line pb-1">
         <h2 className="text-sm font-semibold">{title}</h2>
-        {note && <span className="text-[11px] text-muted">{note}</span>}
+        {note && <span className="text-xs text-muted">{note}</span>}
       </div>
       {children}
     </section>
@@ -164,7 +164,7 @@ function Bars({ rows, total, missing = 0, exact, plain }: { rows: Row[]; total: 
           </span>
           <span className="text-right tabular-nums">
             {row.count}
-            {!plain && total > 0 && <span className="ml-1 text-[11px] text-muted">{Math.round((row.count / total) * 100)}%</span>}
+            {!plain && total > 0 && <span className="ml-1 text-xs text-muted">{Math.round((row.count / total) * 100)}%</span>}
           </span>
         </li>
       ))}

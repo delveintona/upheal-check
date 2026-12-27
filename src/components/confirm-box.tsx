@@ -37,7 +37,7 @@ export function ConfirmBox({
         <button
           type="button"
           onClick={onCancel}
-          className="h-8 whitespace-nowrap rounded-lg border border-[#CBD2DC] bg-white px-3.5 font-medium hover:bg-canvas"
+          className="h-8 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 font-medium hover:bg-canvas"
         >
           {cancelLabel}
         </button>

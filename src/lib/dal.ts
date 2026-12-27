@@ -55,7 +55,7 @@ export async function checkStaff(): Promise<
 
 // 역할마다 로그인 뒤 처음 가는 화면. 승인 대기·거절 계정은 안내 화면만 본다 (ADR-041)
 export function homeFor(role: Role) {
-  if (role === "staff") return "/mine";
+  if (role === "staff") return "/dashboard"; // 로그인하면 현황(대시보드)부터 본다 (ADR-051)
   if (role === "pending" || role === "rejected") return "/pending";
   return "/apply";
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { GoogleButton } from "@/components/google-button";
 import { PageLoading } from "@/components/page-loading";
 import { SiteHeader } from "@/components/site-header";
 import { getSessionUser, homeFor } from "@/lib/dal";
@@ -44,5 +45,14 @@ async function JoinBody() {
   if (orgs.length === 0) {
     return <p className="text-sm text-gray-700">가입을 신청할 수 있는 단체가 아직 없습니다. 관리자에게 문의하세요.</p>;
   }
-  return <JoinForm orgs={orgs} />;
+  return (
+    <>
+      {/* 구글로 신청: 로그인한 뒤 단체를 고른다 (ADR-064) */}
+      <GoogleButton label="구글로 신청" intent="staff" />
+      <div className="my-4 flex items-center gap-3 text-xs text-gray-400" aria-hidden>
+        <span className="h-px flex-1 bg-gray-200" />또는 이메일로<span className="h-px flex-1 bg-gray-200" />
+      </div>
+      <JoinForm orgs={orgs} />
+    </>
+  );
 }

@@ -88,7 +88,20 @@ async function ApplyHome({ searchParams }: { searchParams: PageProps<"/apply">["
           </ul>
         )}
       </section>
+      <StaffApplyNote />
     </div>
+  );
+}
+
+// 구글로 들어왔지만 실무자인 사람이 단체를 골라 가입을 신청하는 길 (ADR-064)
+function StaffApplyNote() {
+  return (
+    <p className="text-xs text-gray-500">
+      단체 실무자이신가요?{" "}
+      <Link href="/join/org" className="font-medium text-accent hover:underline">
+        실무자로 가입 신청하기
+      </Link>
+    </p>
   );
 }
 
@@ -106,6 +119,9 @@ function PortalClosed() {
           then, please contact us the usual way (email or intake form).
         </span>
       </p>
+      <div className="mt-4">
+        <StaffApplyNote />
+      </div>
     </section>
   );
 }

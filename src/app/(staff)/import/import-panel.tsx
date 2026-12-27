@@ -1,5 +1,6 @@
 "use client";
 
+import { RawView } from "@/components/raw-view";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -12,11 +13,11 @@ import { REASON_LABEL, SOURCE_LABEL } from "@/lib/labels";
 import { LOW_CONFIDENCE, type OcrLang, type OcrLayout, type OcrLine, type OcrProgress, type OcrResult } from "@/lib/ocr/types";
 import { REASONS, SOURCES, type Reason, type Source } from "@/lib/types";
 
-const field = "h-8 w-full rounded-lg border border-[#CBD2DC] bg-white px-2 text-[13px] text-ink focus:border-ink focus:outline-none";
+const field = "h-8 w-full rounded-lg border border-line-strong bg-white px-2 text-[13px] text-ink focus:border-ink focus:outline-none";
 const primary = "h-9 rounded-lg bg-ink px-4 text-sm font-medium text-white hover:bg-accent-dark disabled:opacity-60";
-const secondary = "h-8 rounded-lg border border-[#CBD2DC] bg-white px-3 text-[13px] text-ink hover:bg-canvas disabled:opacity-60";
+const secondary = "h-8 rounded-lg border border-line-strong bg-white px-3 text-[13px] text-ink hover:bg-canvas disabled:opacity-60";
 // 위쪽 "N건 저장" 옆 "취소" — 주 버튼과 같은 높이 (ADR-036)
-const secondaryLg = "h-9 rounded-lg border border-[#CBD2DC] bg-white px-4 text-sm font-medium text-ink hover:bg-canvas disabled:opacity-60";
+const secondaryLg = "h-9 rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink hover:bg-canvas disabled:opacity-60";
 // 건마다 머리줄 오른쪽 "저장"·"취소" (ADR-036)
 const primarySm = "h-8 rounded-lg bg-ink px-3 text-[13px] font-medium text-white hover:bg-accent-dark disabled:opacity-60";
 
@@ -376,6 +377,7 @@ export function ImportPanel({
             source: r.source_kind,
             language: r.language,
             raw_text: r.raw_text,
+            form_row: r.form_row,
             country: r.country,
             reason: r.reason || null,
             raw_attachments: r.attachments,
@@ -499,7 +501,7 @@ export function ImportPanel({
               </span>
             </span>
             <span
-              className="grid size-8 shrink-0 place-items-center rounded-lg border border-[#CBD2DC] bg-white text-ink group-hover:border-ink"
+              className="grid size-8 shrink-0 place-items-center rounded-lg border border-line-strong bg-white text-ink group-hover:border-ink"
               aria-hidden
             >
               <svg
@@ -536,7 +538,7 @@ export function ImportPanel({
           <ul className="flex flex-wrap gap-2">
             {created.map((c) => (
               <li key={c.id}>
-                <Link href={`/intakes/${c.id}`} className="block rounded-lg border border-[#CBD2DC] px-2.5 py-1 text-[13px] hover:bg-canvas">
+                <Link href={`/intakes/${c.id}`} className="block rounded-lg border border-line-strong px-2.5 py-1 text-[13px] hover:bg-canvas">
                   {c.case_no}
                 </Link>
               </li>
@@ -724,6 +726,7 @@ function DraftCard({
   const cancelButton = useRef<HTMLButtonElement>(null);
   const s = row.suggestion;
   const empty = row.raw_text.trim() === "";
+  const [bigText, setBigText] = useState(false); // 원문 칸 글자·높이 키우기
   // 글자 인식할 수 있는 파일: 이 브라우저에 있는 올린 파일, 또는 드라이브 파일(브라우저로 받아 옴)
   const engine = ocr.engine;
   const ocrFiles = engine
@@ -796,22 +799,38 @@ function DraftCard({
       {/* 원문 칸 : 분류 칸 = 2 : 1 — 고정 너비 없이 카드 너비를 따라 함께 늘어난다 (ADR-036) */}
       <div className="grid gap-4 p-4 @3xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
         <div className="min-w-0">
-          <p className="mb-1 text-xs text-muted">
-            원문 · 파일에서 읽은 그대로, 저장 후에도 고치지 않음 · 파일마다 [순서 파일 이름] 머리줄 · 글자 인식 결과는 [글자 인식 결과 …] 머리줄
-          </p>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[13px] text-muted">
+              <span className="font-medium text-ink">원문</span> · 파일에서 읽은 그대로, 저장 후에도 고치지 않음
+            </p>
+            {!empty && (
+              <button
+                type="button"
+                aria-pressed={bigText}
+                onClick={() => setBigText((v) => !v)}
+                className={`h-7 rounded-lg border px-2.5 text-xs font-medium ${bigText ? "border-ink bg-ink text-white" : "border-line-strong bg-white text-ink-soft hover:bg-canvas"}`}
+              >
+                크게 보기
+              </button>
+            )}
+          </div>
           {empty ? (
-            <p className="rounded-[10px] border border-dashed border-[#CBD2DC] p-4 text-[13px] text-muted">
+            <p className="rounded-[10px] border border-dashed border-line-strong p-4 text-[13px] text-muted">
               {ocrFiles.length > 0
                 ? "글을 꺼낸 파일이 없어 아직 저장할 수 없습니다. 아래 [Run OCR]로 스캔본·사진을 읽고 원문에 붙이면 저장할 수 있습니다."
                 : "글을 꺼낼 수 있는 파일이 없어 저장할 수 없습니다. 배포용 hwp와 옛 doc는 읽지 못합니다."}
             </p>
           ) : (
-            <div className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-[10px] border border-[#E8EBF0] bg-white p-4 font-serif text-[15px] leading-[1.75]">
-              {row.raw_text}
+            <div
+              tabIndex={0}
+              aria-label="원문"
+              className={`min-h-40 overflow-auto rounded-[10px] border border-line bg-white p-5 ${bigText ? "max-h-[85vh]" : "max-h-[60vh]"}`}
+            >
+              <RawView text={row.raw_text} big={bigText} />
             </div>
           )}
           {row.unreadable.length > 0 && (
-            <p className="mt-2 text-xs text-[#A3461A]">
+            <p className="mt-2 text-xs text-warn">
               글을 꺼내지 못한 파일 {row.unreadable.length}개, 첨부 기록에는 남깁니다: {row.unreadable.join(", ")}
               {row.ocrDone.length > 0 && ` · 글자 인식 결과를 붙인 파일: ${row.ocrDone.join(", ")}`}
             </p>
@@ -918,7 +937,7 @@ function UploadBox({ accept, busy, onRead }: { accept: string; busy: boolean; on
           add(e.dataTransfer.files);
         }}
         className={`flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-4 py-6 text-center ${
-          over ? "border-ink bg-brand-soft" : "border-[#CBD2DC] bg-canvas/40"
+          over ? "border-ink bg-brand-soft" : "border-line-strong bg-canvas/40"
         }`}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="text-muted" aria-hidden>
@@ -1102,7 +1121,7 @@ function OcrBox({
     result?.pages.reduce((n, p) => n + p.lines.reduce((m, l) => m + l.words.filter((w) => w.confidence < LOW_CONFIDENCE).length, 0), 0) ?? 0;
 
   return (
-    <div className="mt-3 rounded-lg border border-[#CBD2DC] bg-canvas/50 p-3 text-[13px]">
+    <div className="mt-3 rounded-lg border border-line-strong bg-canvas/50 p-3 text-[13px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0 truncate font-medium">{name}</span>
         <span className="text-xs text-muted">{file ? "올린 파일" : "드라이브 파일"} · 글자 인식은 이 브라우저 안에서만</span>
@@ -1127,7 +1146,7 @@ function OcrBox({
             value={layout}
             disabled={running}
             onChange={(e) => setLayout(e.target.value as OcrLayout)}
-            className="h-7 rounded-md border border-[#CBD2DC] bg-white px-1.5 text-[13px] text-ink"
+            className="h-7 rounded-md border border-line-strong bg-white px-1.5 text-[13px] text-ink"
             title="결과가 이상하면 다른 배치로 다시 읽어 보세요"
           >
             <option value="auto">자동 — PDF는 문서, 사진은 한 덩어리</option>
@@ -1161,7 +1180,7 @@ function OcrBox({
         <div className="mt-2" role="status">
           <p className="text-xs text-muted">{progressText(step, progress)}</p>
           {progress && progress.pages > 0 && (
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#E8EBF0]">
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line">
               <div className="h-full bg-ink" style={{ width: `${Math.round((progress.page / progress.pages) * 100)}%` }} />
             </div>
           )}
@@ -1181,10 +1200,10 @@ function OcrBox({
             {lowCount > 0 && ` · 확신이 낮은 낱말 ${lowCount}개를 색으로 표시 · 표시는 미리보기에만, 붙이는 글은 인식된 그대로`}
           </p>
           {!hasText ? (
-            <p className="text-xs text-[#A3461A]">인식된 글자가 없습니다. 언어를 바꿔 다시 읽거나 원본을 직접 확인하세요.</p>
+            <p className="text-xs text-warn">인식된 글자가 없습니다. 언어를 바꿔 다시 읽거나 원본을 직접 확인하세요.</p>
           ) : (
             <>
-              <div className="max-h-80 space-y-3 overflow-auto rounded-[10px] border border-[#E8EBF0] bg-white p-3">
+              <div className="max-h-80 space-y-3 overflow-auto rounded-[10px] border border-line bg-white p-3">
                 {result.pages.map((p) => (
                   <section key={p.page}>
                     <p className="mb-1 text-xs text-muted">
@@ -1200,7 +1219,7 @@ function OcrBox({
                               piece.low ? (
                                 <mark
                                   key={j}
-                                  className="rounded bg-[#FDE7DA] px-0.5 text-[#A3461A]"
+                                  className="rounded bg-[#FDE7DA] px-0.5 text-warn"
                                   title={`확신도 ${Math.round(piece.confidence)} — 원본과 대조`}
                                 >
                                   {piece.text}

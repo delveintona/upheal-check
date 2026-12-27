@@ -11,7 +11,7 @@
 //   JSON       { "action": "read", "driveIds": [] } → 드라이브 파일 읽기
 //   JSON       { "action": "download", "driveId": "…" } → 드라이브 파일 그대로 (브라우저 글자 인식용, ADR-032)
 // 응답
-//   list: { configured: false } | { configured: true, files: DriveFile[] }
+//   list: { configured: false } | { configured: true, files: DriveFile[], allFormats: boolean }  (allFormats: 형식으로 거르지 않는 단체, ADR-067)
 //   read: { texts: { source, text }[], errors: { source, error }[] }
 //   download: 파일 바이트 (Content-Type = 드라이브 파일 형식). 실패하면 { error }
 //
@@ -32,14 +32,14 @@
 // 이 판을 배포하기 전에는 다른 단체 실무자를 승인하지 않는다 — 예전 판은 실무자면 누구에게나 한 폴더의 목록을 준다.
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { downloadDriveFile, driveConfigFor, listDriveFiles, streamDriveFile, type DriveConfig } from "./drive.ts";
+import { downloadDriveFile, driveConfigFor, driveSecretNames, listDriveFiles, streamDriveFile, uploadToCase, type DriveConfig } from "./drive.ts";
 import { extractText } from "./extract.ts";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = 30 * 1024 * 1024; // 글자 인식용 내려받기 한도 (스캔본 수십 쪽)
 
 type Source = { name: string; mimeType: string; bytes: Uint8Array };
-type ReadResult = { texts: { source: string; text: string }[]; errors: { source: string; error: string }[] };
+type ReadResult = { texts: { source: string; text: string; row?: { h: string; v: string }[] }[]; errors: { source: string; error: string }[] };
 
 // 브라우저가 직접 부를 수 있게 모든 응답에 CORS 머리를 붙인다
 function corsFor(req: Request): Record<string, string> {
@@ -75,6 +75,17 @@ async function handle(req: Request): Promise<Response> {
   try {
     if (req.headers.get("content-type")?.includes("multipart/form-data")) {
       const form = await req.formData();
+      // 사이트에서 올린 서류를 드라이브 사건 폴더로 (ADR-069) — 글자 읽기가 아니라 올리기다
+      if (form.get("action") === "upload") {
+        const drive = await driveFor(caller);
+        if (!drive) return json({ error: "구글 드라이브가 연결되지 않았습니다" }, 400);
+        const caseNo = form.get("caseNo");
+        const file = form.get("file");
+        if (typeof caseNo !== "string" || caseNo.trim() === "" || !file || typeof file === "string") return json({ error: "접수번호와 파일이 필요합니다" }, 400);
+        if (file.size > MAX_BYTES) return json({ error: "4MB보다 큰 파일은 올릴 수 없습니다" }, 400);
+        const saved = await uploadToCase(drive, caseNo, file.name, file.type, new Uint8Array(await file.arrayBuffer()), form.get("section") === "intake" ? "intake" : "extra");
+        return json({ ok: true, ...saved });
+      }
       const result: ReadResult = { texts: [], errors: [] };
       const files: Source[] = [];
       for (const f of form.getAll("files")) {
@@ -91,7 +102,7 @@ async function handle(req: Request): Promise<Response> {
     const drive = isDriveAction ? await driveFor(caller) : null;
     if (body?.action === "list") {
       if (!drive) return json({ configured: false });
-      return json({ configured: true, files: await listDriveFiles(drive) });
+      return json({ configured: true, files: await listDriveFiles(drive), allFormats: drive.wholeFolder });
     }
     if (body?.action === "read") {
       if (!drive) return json({ error: "구글 드라이브가 연결되지 않았습니다" }, 400);
@@ -135,7 +146,7 @@ async function readAll(files: Source[], result: ReadResult) {
   for (const f of files) {
     const extracted = await extractText(f.name, f.bytes, f.mimeType);
     if (!extracted.ok) result.errors.push({ source: f.name, error: extracted.error });
-    else for (const t of extracted.texts) result.texts.push({ source: t.label, text: t.text });
+    else for (const t of extracted.texts) result.texts.push({ source: t.label, text: t.text, row: t.row });
   }
   return result;
 }
@@ -150,8 +161,20 @@ async function driveFor({ supabase, orgId }: Caller): Promise<DriveConfig | null
     supabase.from("organizations").select("code").eq("id", orgId).maybeSingle(),
     supabase.from("org_drive_folders").select("folder_id").eq("org_id", orgId).maybeSingle(),
   ]);
-  if (typeof org?.code !== "string") return null;
-  return driveConfigFor(org.code, typeof folder?.folder_id === "string" ? folder.folder_id : null);
+  if (typeof org?.code !== "string") {
+    console.warn(`드라이브 연결 안 됨: 단체 코드를 읽지 못함 (org ${orgId})`);
+    return null;
+  }
+  const config = driveConfigFor(org.code, typeof folder?.folder_id === "string" ? folder.folder_id : null);
+  if (!config) {
+    // 왜 연결되지 않았는지 함수 로그에만 남긴다 — Secret은 이름과 있음·없음만, 값은 절대 남기지 않는다
+    const googleNames = Object.keys(Deno.env.toObject()).filter((k) => k.startsWith("GOOGLE_")).sort();
+    console.warn(
+      `드라이브 연결 안 됨: 단체 ${org.code}, 폴더 ${typeof folder?.folder_id === "string" ? "있음" : "없음"}, ` +
+        `찾는 Secret ${driveSecretNames(org.code).join(" · ")}, 등록된 GOOGLE_ Secret 이름 ${googleNames.join(" · ") || "없음"}`,
+    );
+  }
+  return config;
 }
 
 async function checkStaff(req: Request): Promise<Response | Caller> {

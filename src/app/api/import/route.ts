@@ -16,6 +16,7 @@ export type ImportDraft = {
   source: string; // 사건 번호, 파일 이름 (CSV는 "이름 N행")
   caseNo: string | null; // 드라이브 사건 폴더 이름 = 접수번호 기본값
   raw_text: string;
+  form_row?: { h: string; v: string }[]; // 응답 시트 한 줄(열 순서 그대로) — 한 건이 파일 하나(CSV 한 줄)일 때만 (ADR-063)
   suggestion: Classification;
   // 저장할 때 raw_attachments에 남긴다 — 읽지 못한 파일도 포함해 "이미 가져온 드라이브 파일"을 가린다
   attachments: Attachment[];
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
       const r = await readUploads(form);
       for (const t of r.texts) {
         result.drafts.push(
-          draft({ source: t.source, caseNo: null, raw_text: t.text, attachments: [{ source: "upload", name: fileOf(t.source) }], unreadable: [] }),
+          draft({ source: t.source, caseNo: null, raw_text: t.text, form_row: t.row, attachments: [{ source: "upload", name: fileOf(t.source) }], unreadable: [] }),
         );
       }
       result.errors.push(...r.errors);
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
             source: c.caseNo,
             caseNo: c.caseNo,
             raw_text,
+            form_row: texts.length === 1 ? files.flatMap(({ r }) => r.texts).find((t) => t.row)?.row : undefined,
             attachments: c.files.map((f) => ({ source: "drive" as const, name: f.name, drive_id: f.id })),
             unreadable,
           }),
@@ -99,6 +101,7 @@ export async function POST(request: NextRequest) {
             source: t.source,
             caseNo: null,
             raw_text: t.text,
+            form_row: t.row,
             attachments: [{ source: "drive", name: fileOf(t.source), drive_id: id }],
             unreadable: [],
           }),

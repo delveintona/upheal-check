@@ -155,7 +155,7 @@ function FileRow({ file, extra }: { file: Attachment; extra?: ReactNode }) {
             onClick={openFile}
             disabled={busy}
             aria-label={`${file.name} 열기`}
-            className="h-7 shrink-0 whitespace-nowrap rounded-lg border border-[#CBD2DC] bg-white px-2.5 text-xs font-medium hover:bg-canvas disabled:opacity-60"
+            className="h-7 shrink-0 whitespace-nowrap rounded-lg border border-line-strong bg-white px-2.5 text-xs font-medium hover:bg-canvas disabled:opacity-60"
           >
             {busy ? "받는 중…" : "열기"}
           </button>

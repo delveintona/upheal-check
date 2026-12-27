@@ -6,7 +6,7 @@ import { hwpText, hwpxText } from "./hangul.ts";
 import { readZip, unescapeXml } from "./zip.ts";
 
 export type Extracted =
-  | { ok: true; texts: { label: string; text: string }[] }
+  | { ok: true; texts: { label: string; text: string; row?: { h: string; v: string }[] }[] }
   | { ok: false; error: string };
 
 type Kind = "pdf" | "docx" | "hwp" | "hwpx" | "txt" | "csv";
@@ -73,6 +73,8 @@ function csvToTexts(name: string, text: string) {
   const [header, ...body] = rows;
   return body.map((row, i) => ({
     label: `${name} ${i + 1}행`,
+    // 빈 칸도 열 순서 그대로 — 제목이 같은 문항을 가리고 응답 화면이 문항별로 읽는다 (ADR-063)
+    row: header.map((h, j) => ({ h, v: row[j] ?? "" })),
     text: header
       .map((h, j) => `${h}: ${row[j] ?? ""}`)
       .filter((line) => !/:\s*$/.test(line))

@@ -11,7 +11,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 // 상세정보 칸 공통 모양 — 고르기 칸과 입력 칸이 같은 높이·테두리·화살표로 보이게
 export const FIELD =
-  "h-9 w-full rounded-lg border border-[#CBD2DC] bg-white px-2.5 text-[13px] text-ink placeholder:text-muted focus:border-ink focus:outline-none disabled:opacity-60";
+  "h-9 w-full rounded-lg border border-line-strong bg-white px-2.5 text-[13px] text-ink placeholder:text-muted focus:border-ink focus:outline-none disabled:opacity-60";
 
 function Chevron() {
   return (
@@ -185,7 +185,7 @@ export function ComboInput({
         aria-label={label ? `${label} 목록` : "목록"}
         hidden={!open || shown.length === 0}
         onMouseDown={(e) => e.preventDefault()} // 목록 스크롤 막대를 눌러도 입력 칸 초점이 남게
-        className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-lg border border-[#CBD2DC] bg-white py-1 text-[13px] shadow-md"
+        className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-lg border border-line-strong bg-white py-1 text-[13px] shadow-md"
       >
         {shown.map((o, i) => (
           <li
@@ -208,7 +208,7 @@ export function ComboInput({
         ))}
       </ul>
       {open && typed && q && shown.length === 0 && (
-        <p className="absolute inset-x-0 top-full z-20 mt-1 rounded-lg border border-[#CBD2DC] bg-white px-2.5 py-1.5 text-xs text-muted shadow-md">
+        <p className="absolute inset-x-0 top-full z-20 mt-1 rounded-lg border border-line-strong bg-white px-2.5 py-1.5 text-xs text-muted shadow-md">
           {strict ? "목록에 없는 값입니다. 목록에서 골라 주세요." : "목록에 없는 값입니다. 입력한 그대로 저장됩니다."}
         </p>
       )}

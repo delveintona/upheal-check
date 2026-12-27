@@ -46,6 +46,14 @@ export async function listOpenInfoRequests(): Promise<OpenInfoRequestRow[]> {
   });
 }
 
+// 사건별 열린 보완 요청 수 — 목록·패널의 "보완 요청 중" 배지에 쓴다. 상태와 따로 본다 (ADR-051)
+export async function openRequestCounts(): Promise<Map<string, number>> {
+  const open = await listOpenInfoRequests();
+  const m = new Map<string, number>();
+  for (const r of open) m.set(r.intake_id, (m.get(r.intake_id) ?? 0) + 1);
+  return m;
+}
+
 // 상태는 '보완 요청'인데 열린 요청 기록이 없는 사건 — 진행 상태 칸에서 상태만 바꾼 경우.
 // 보완 요청 화면과 사이드바 숫자가 대시보드의 '보완 요청' 상태 수와 어긋나지 않게 함께 센다 (ADR-029)
 export type StatusOnlyCase = { id: string; case_no: string; is_detained: boolean };

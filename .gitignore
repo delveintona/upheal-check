@@ -160,3 +160,6 @@ supabase/.temp/
 
 # 브라우저 OCR 파일 — node_modules에서 복사(scripts/copy-ocr-assets.mjs, ADR-032)
 /public/ocr/
+
+# 로컬 AI 요약 저장 (ADR-061)
+.local-data/

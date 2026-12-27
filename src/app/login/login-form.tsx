@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useActionState, useState } from "react";
+import { GoogleButton } from "@/components/google-button";
 import { signIn, type SignInState } from "../actions";
 import { useLoginOpening } from "./login-transition";
 
@@ -51,27 +53,28 @@ export function LoginForm() {
   }
 
   return (
+    <div className="space-y-4">
     <form ref={resetOnHide} action={action} aria-busy={pending} className="space-y-4">
       <label className="block">
-        <span className="mb-1 block text-xs text-gray-500">이메일</span>
+        <span className="mb-1 block text-xs text-[var(--apro-ink-soft)]">이메일</span>
         <input
           name="email"
           type="email"
           autoComplete="username"
           required
           readOnly={pending}
-          className="w-full rounded border border-gray-300 px-3 py-2 focus:border-accent focus:outline-none read-only:bg-gray-50"
+          className="apro-field read-only:bg-[var(--apro-cream)]"
         />
       </label>
       <label className="block">
-        <span className="mb-1 block text-xs text-gray-500">비밀번호</span>
+        <span className="mb-1 block text-xs text-[var(--apro-ink-soft)]">비밀번호</span>
         <input
           name="password"
           type="password"
           autoComplete="current-password"
           required
           readOnly={pending}
-          className="w-full rounded border border-gray-300 px-3 py-2 focus:border-accent focus:outline-none read-only:bg-gray-50"
+          className="apro-field read-only:bg-[var(--apro-cream)]"
         />
       </label>
       {state.error && (
@@ -82,11 +85,11 @@ export function LoginForm() {
       <button
         type="submit"
         disabled={pending}
-        className="flex w-full items-center justify-center gap-2 rounded bg-accent px-3 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:opacity-60"
+        className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--apro-gold)] px-3 py-2.5 text-sm font-semibold text-[var(--apro-ink)] transition-colors hover:bg-[var(--apro-gold-deep)] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--apro-ink)] disabled:opacity-60"
       >
         {pending && (
           <span
-            className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white motion-reduce:animate-none"
+            className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--apro-ink)]/30 border-t-[var(--apro-ink)] motion-reduce:animate-none"
             aria-hidden
           />
         )}
@@ -96,5 +99,24 @@ export function LoginForm() {
         {pending ? "로그인 중…" : ""}
       </p>
     </form>
+    <div className="flex items-center gap-3 text-xs text-gray-400" aria-hidden>
+      <span className="h-px flex-1 bg-gray-200" />또는<span className="h-px flex-1 bg-gray-200" />
+    </div>
+    <GoogleButton />
+    <Suspense fallback={null}>
+      <GoogleError />
+    </Suspense>
+    </div>
+  );
+}
+
+// 구글 로그인이 실패해 돌아왔을 때(/?error=google) 안내 (ADR-064)
+function GoogleError() {
+  const params = useSearchParams();
+  if (params.get("error") !== "google") return null;
+  return (
+    <p role="alert" className="text-red-700">
+      구글 로그인을 끝내지 못했습니다. 다시 시도하거나 이메일로 로그인하세요.
+    </p>
   );
 }

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { requireStaff } from "@/lib/dal";
 import { closedDates, listIntakes, parseFilters } from "@/lib/intakes";
 import { toCaseRows } from "@/lib/case-rows";
+import { openRequestCounts } from "@/lib/info-requests";
 import { todayInSeoul } from "@/lib/labels";
 import { CaseBoard, type BoardInitial, type Scope } from "./case-board";
 
@@ -40,7 +41,7 @@ async function CasePageContent({
   const sp = await searchParams;
   const f = parseFilters(sp);
   const one = (k: string) => [sp[k]].flat()[0];
-  const [intakes, closed] = await Promise.all([listIntakes(), closedDates()]);
+  const [intakes, closed, openCounts] = await Promise.all([listIntakes(), closedDates(), openRequestCounts()]);
 
   const initial: BoardInitial = {
     tab: one("tab") === "mine" ? "mine" : f.unassigned ? "unassigned" : f.status?.length === 1 ? f.status[0] : undefined,
@@ -58,7 +59,7 @@ async function CasePageContent({
     <CaseBoard
       scope={scope}
       heading={heading}
-      rows={toCaseRows(intakes, closed)}
+      rows={toCaseRows(intakes, closed, openCounts)}
       me={{ id: user.id, name: user.name }}
       today={todayInSeoul()}
       initial={initial}

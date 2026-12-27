@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { requireStaff } from "@/lib/dal";
 import { shellCounts } from "@/lib/intakes";
 import { needsInfoCount } from "@/lib/info-requests";
+import { listStaffRequests } from "@/lib/organizations";
 import { NavFallback, NavLinks, SettingsFallback, SettingsLink } from "@/components/nav-links";
 import { PanelProvider } from "@/components/case-panel";
 import { StaffShell } from "@/components/staff-shell";
@@ -19,7 +20,7 @@ export default function StaffLayout({ children }: { children: React.ReactNode })
     <StaffShell
       sidebar={
         <>
-          <Link href="/mine" className="flex items-center gap-2.5 px-2 pb-4 pt-1">
+          <Link href="/dashboard" className="flex items-center gap-2.5 px-2 pb-4 pt-1">
             <Logo />
             <span className="min-w-0">
               <span className="block text-[15px] font-bold">APRO 아프로</span>
@@ -38,7 +39,7 @@ export default function StaffLayout({ children }: { children: React.ReactNode })
           </nav>
           <div className="hidden grow md:block" />
           <Suspense fallback={<SettingsFallback />}>
-            <SettingsLink />
+            <SettingsWithRequests />
           </Suspense>
           <div className="mt-2 flex items-center gap-2.5 border-t border-line px-2 pt-3">
             <Suspense fallback={<span className="text-xs text-muted">…</span>}>
@@ -73,6 +74,13 @@ function Logo() {
       <path d="M13 22v-5h4v5" fill="none" stroke="#2C4059" strokeWidth="1.8" strokeLinejoin="round" />
     </svg>
   );
+}
+
+// 관리자에게만 가입 승인 대기 수를 보인다 — 실무자에게는 조회하지 않는다 (ADR-065)
+async function SettingsWithRequests() {
+  const user = await requireStaff();
+  const pending = user.isAdmin ? await listStaffRequests().then((r) => r.length).catch(() => 0) : 0;
+  return <SettingsLink pending={pending} />;
 }
 
 async function OrgName() {

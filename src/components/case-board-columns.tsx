@@ -1,10 +1,12 @@
 "use client";
 
-import { Fragment } from "react";
-import { ITEM_LABELS } from "@/lib/classify";
-import { reqSplit, reqText, type ReqView, type Sort, type SortDir, type SortKey } from "@/lib/case-sort";
+import { useState, useTransition } from "react";
+import { saveDueDate } from "@/app/(staff)/case-actions";
+import { READY_LABELS } from "@/lib/readiness";
+import type { Deadline } from "@/lib/procedure";
+import type { Sort, SortDir, SortKey } from "@/lib/case-sort";
 
-// 사건 목록의 머리글(정렬 · 충족/불충족 요건 표시)과 요건 칸 (ADR-034).
+// 사건 목록의 머리글(정렬)과 정리 현황 칸 (ADR-034·051).
 // 넓은 목록은 표 머리글로, 좁은 목록(카드)은 목록 위 한 줄(CompactControls)로 같은 조작을 한다.
 
 // 머리글 버튼 — 기존 머리글 글자(13px · 보조색)에 마우스를 올리면 바탕색 + 진한 글자
@@ -14,7 +16,7 @@ const HEAD_BTN =
 export const SORT_COLS: [SortKey, string][] = [
   ["case", "사건"],
   ["status", "상태"],
-  ["received", "접수"],
+  ["due", "기한"],
 ];
 
 // ▲ 오름차순 · ▼ 내림차순. 정렬하지 않은 칸도 자리를 비워 두어 글자가 밀리지 않게 한다.
@@ -56,40 +58,10 @@ export function SortHeader({
   );
 }
 
-const REQ_ARIA: Record<ReqView, string> = {
-  off: "요건 표시: 전체, 누르면 불충족 요건만 표시",
-  missing: "요건 표시: 불충족 요건, 누르면 충족 요건만 표시",
-  found: "요건 표시: 충족 요건, 누르면 전체 표시",
-};
-
-// "충족 요건 / 불충족 요건" — 정렬이 아니라 칸에 보일 요건을 고른다. 꺼짐 → 불충족 → 충족 → 꺼짐
-export function ReqViewButton({ view, onNext, className = "" }: { view: ReqView; onNext: () => void; className?: string }) {
-  const part = (on: boolean) => (on ? "font-semibold text-ink" : "font-normal text-muted");
-  return (
-    <button type="button" onClick={onNext} aria-label={REQ_ARIA[view]} className={`${HEAD_BTN} ${className}`}>
-      <span className={part(view === "found")}>충족 요건</span>
-      <span aria-hidden className="text-muted">
-        /
-      </span>
-      <span className={part(view === "missing")}>불충족 요건</span>
-    </button>
-  );
-}
-
 // 좁은 목록(카드)에서 표 머리글 대신 쓰는 한 줄
-export function CompactControls({
-  sort,
-  onSort,
-  view,
-  onView,
-}: {
-  sort: Sort;
-  onSort: (k: SortKey) => void;
-  view: ReqView;
-  onView: () => void;
-}) {
+export function CompactControls({ sort, onSort }: { sort: Sort; onSort: (k: SortKey) => void }) {
   return (
-    <div role="group" aria-label="정렬과 요건 표시" className="flex flex-wrap items-center gap-x-1 gap-y-1 px-6 py-1.5 @[720px]:hidden">
+    <div role="group" aria-label="정렬" className="flex flex-wrap items-center gap-x-1 gap-y-1 px-6 py-1.5 @[780px]:hidden">
       <span className="mr-0.5 text-[13px] text-muted">정렬</span>
       {SORT_COLS.map(([k, label]) => {
         const dir = sort?.key === k ? sort.dir : null;
@@ -101,95 +73,119 @@ export function CompactControls({
           </button>
         );
       })}
-      <span aria-hidden className="mx-1 h-4 w-px bg-line" />
-      <ReqViewButton view={view} onNext={onView} />
     </div>
   );
 }
 
-// 배지 색은 표시 상태와 상관없이 찾은 칸 수로 — 6칸 초록 · 4~5칸 노랑 · 3칸 이하 빨강 (ADR-027)
-function badgeTone(have: number, total: number) {
-  return have === total ? "bg-[#E3F1E7] text-[#1F6B3A]" : have >= 4 ? "bg-brand-soft text-brand-ink" : "bg-[#FDE3E3] text-[#B3262A]";
-}
-
-// 요건 칸 — 6칸 박스는 늘 그대로, 배지·문구만 표시 상태(꺼짐 · 불충족 · 충족)에 따라 바뀐다.
-// 요건 이름은 작은 버튼: 누르면 그 사건 상세정보의 보완 요청 칸이 그 항목으로 열린다(onPick).
-// 넓은 목록에서는 한 줄 말줄임 + 마우스 툴팁, 키보드로 이름에 가면 줄이 펼쳐져 전부 보인다. 카드에서는 줄바꿈.
-export function ReqCell({
-  cells,
-  view,
-  onPick,
-  className = "",
-}: {
-  cells: boolean[];
-  view: ReqView;
-  onPick: (i: number) => void;
-  className?: string;
-}) {
-  const { found, missing } = reqSplit(cells);
-  const total = cells.length;
-  const names = (idx: number[]) =>
-    idx.map((i, n) => (
-      <Fragment key={i}>
-        {n > 0 && "·"}
-        <button
-          type="button"
-          onClick={() => onPick(i)}
-          aria-label={`${ITEM_LABELS[i]}, 보완 요청으로 열기`}
-          className="cursor-pointer rounded-sm underline decoration-dotted underline-offset-2 hover:bg-[#EBEEF2] hover:decoration-solid"
-        >
-          {ITEM_LABELS[i]}
-        </button>
-      </Fragment>
-    ));
-
+// 정리 현황 칸 — 채워야 할 정리 항목(국가·사유·절차 단계·통지일·서류) 중 몇 개가 찬지를 짧은 막대와 숫자로, 빠진 것은 이름으로 (ADR-051).
+// 빠진 이름을 누르면 그 사건 상세정보의 정리 항목 칸이 열린다(onPick). 낱말을 찾는 것이 아니라 칸이 비었는지만 본다.
+export function ReadyCell({ ready, onPick, className = "" }: { ready: boolean[]; onPick: () => void; className?: string }) {
+  const have = ready.filter(Boolean).length;
+  const total = ready.length;
+  const done = READY_LABELS.filter((_, i) => ready[i]);
+  const missing = READY_LABELS.filter((_, i) => !ready[i]);
+  // 막대 없이 글자만 — 위 줄은 입력된 항목, 아래 줄은 빠진 항목(주황). 숫자는 입력된 수 / 전체 수다.
   return (
-    <div role="cell" className={`min-w-0 ${className}`}>
-      <div className="flex items-center gap-2">
-        <span className="flex gap-[3px]" aria-hidden>
-          {cells.map((on, i) => (
-            <span
-              key={i}
-              className={`h-3 w-3.5 rounded-[3px] ${on ? "bg-brand ring-1 ring-inset ring-[#E2B53C]" : "bg-[#FDECEC] ring-1 ring-inset ring-[#E7A3A3]"}`}
-            />
-          ))}
-        </span>
-        <span className={`whitespace-nowrap rounded-md px-1.5 py-px text-xs font-semibold tabular-nums ${badgeTone(found.length, total)}`}>
-          {view === "missing" ? (
-            <>
-              <span className="sr-only">불충족 요건 </span>
-              {missing.length}/{total}
-            </>
-          ) : view === "found" ? (
-            <>
-              <span className="sr-only">충족 요건 </span>
-              {found.length}/{total}
-            </>
-          ) : (
-            `충족 ${found.length} / 불충족 ${missing.length}`
-          )}
-        </span>
-      </div>
-      <p
-        title={reqText(cells, view)}
-        className="mt-1 text-xs leading-5 @[720px]:truncate @[720px]:has-[:focus-visible]:overflow-visible @[720px]:has-[:focus-visible]:whitespace-normal"
-      >
-        {view === "missing" ? (
-          missing.length ? (
-            <span className="text-[#B3262A]">원문에서 못 찾음: {names(missing)}</span>
-          ) : (
-            <span className="text-[#1F6B3A]">모든 요건 충족</span>
-          )
-        ) : view === "found" ? (
-          <span className="text-muted">{found.length ? <>원문에서 찾음: {names(found)}</> : "충족 요건 없음"}</span>
+    <div role="cell" className={`min-w-0 ${className}`} title={`정리 항목 ${total}개 중 ${have}개 입력`}>
+      <p className="truncate text-[13px] leading-5">
+        <span className="font-semibold tabular-nums">
+          {have}/{total}
+        </span>{" "}
+        {missing.length === 0 ? (
+          <span className="font-medium text-ok">모두 정리됨</span>
+        ) : have > 0 ? (
+          <span className="text-muted">입력됨 · {done.join(" · ")}</span>
         ) : (
-          <>
-            <span className="text-muted">찾음: {found.length ? names(found) : "없음"}</span>
-            <span className="text-muted"> / </span>
-            <span className="text-[#B3262A]">못 찾음: {missing.length ? names(missing) : "없음"}</span>
-          </>
+          <span className="text-muted">입력된 항목 없음</span>
         )}
       </p>
+      {missing.length > 0 && (
+        <p className="mt-0.5 truncate text-[13px] leading-5">
+          <button
+            type="button"
+            onClick={onPick}
+            aria-label={`빠진 정보 ${missing.join(", ")}, 정리 항목으로 열기`}
+            className="cursor-pointer rounded-sm text-left font-medium text-warn hover:underline"
+          >
+            ＋ {missing.join(" · ")}
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+// 기한 칸 — 접수 N일 전 대신 "언제까지"를 보인다 (ADR-060). 기한이 없으면 날짜를 바로 넣을 수 있다.
+//   통지일: 최초 난민신청 결과를 받은 날 → 이의신청 기한(30일 뒤)이 계산된다. 체류 만료: 체류 기간이 끝나는 날.
+const monthDay = (iso: string) => `${+iso.slice(5, 7)}월 ${+iso.slice(8, 10)}일`;
+
+export function DueCell({ id, deadline, title }: { id: string; deadline: Deadline | null; title?: string }) {
+  const [editing, setEditing] = useState(false);
+  const [kind, setKind] = useState<"notice" | "residence">("notice");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const save = (day: string) => {
+    if (day === "") return;
+    setMsg(null);
+    start(async () => {
+      const r = await saveDueDate(id, kind, day);
+      if (!r.ok) setMsg(r.message ?? "저장하지 못했습니다.");
+      else setEditing(false);
+    });
+  };
+
+  if (deadline && !editing) {
+    const tone = deadline.left < 0 ? "bg-danger-soft text-danger" : deadline.left <= 14 ? "bg-warn-soft text-warn" : "bg-line-soft text-ink-soft";
+    return (
+      <div role="cell" className="min-w-0 text-right" title={title}>
+        <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums ${tone}`}>
+          {deadline.left < 0 ? `${-deadline.left}일 지남` : deadline.left === 0 ? "오늘까지" : `D-${deadline.left}`}
+        </span>
+        <p className="mt-0.5 whitespace-nowrap text-[13px] tabular-nums text-ink">{monthDay(deadline.dueOn)}까지</p>
+        <p className="whitespace-nowrap text-xs text-muted">
+          {deadline.kind}{" "}
+          <button type="button" onClick={() => setEditing(true)} className="cursor-pointer underline underline-offset-2 hover:text-ink">
+            고치기
+          </button>
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div role="cell" className="min-w-0 text-right" title={title}>
+      {!deadline && <p className="mb-1 text-xs text-muted">기한 없음 · 날짜를 넣으세요</p>}
+      <div className="flex flex-col items-end gap-1">
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as "notice" | "residence")}
+          aria-label="어떤 날짜인지"
+          className="h-7 w-[8.4rem] rounded-md border border-line-strong bg-white px-1 text-xs text-ink"
+        >
+          <option value="notice">통지일</option>
+          <option value="residence">체류 만료</option>
+        </select>
+        <input
+          type="date"
+          aria-label={kind === "notice" ? "최초 결과 통지일 — 넣으면 이의신청 기한(30일 뒤)이 계산됩니다" : "체류 만료일"}
+          title={kind === "notice" ? "최초 결과 통지일 — 넣으면 이의신청 기한(30일 뒤)이 계산됩니다" : "체류 만료일"}
+          disabled={pending}
+          onChange={(e) => save(e.target.value)}
+          className="h-7 w-[8.4rem] rounded-md border border-line-strong bg-white px-1.5 text-xs text-ink disabled:opacity-60"
+        />
+        {editing && (
+          <button type="button" onClick={() => setEditing(false)} className="text-xs text-muted underline underline-offset-2 hover:text-ink">
+            취소
+          </button>
+        )}
+      </div>
+      {pending && <p className="mt-0.5 text-xs text-muted">저장 중…</p>}
+      {msg && (
+        <p role="alert" className="mt-0.5 text-xs text-danger">
+          {msg}
+        </p>
+      )}
     </div>
   );
 }

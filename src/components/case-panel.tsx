@@ -3,7 +3,14 @@
 import { CaseDetailBlocks } from "./case-detail-blocks";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { assignToMe, loadCaseRows } from "@/app/(staff)/case-actions";
-import { ITEM_LABELS } from "@/lib/classify";
+import { hasUnsavedChanges } from "@/app/(staff)/intakes/[id]/save-state";
+import { READY_LABELS } from "@/lib/readiness";
+import { AiSummaryBox } from "./ai-summary-box";
+import { CaseFilesBox } from "./case-files-box";
+import { FormView } from "./form-responses";
+import { RawView } from "./raw-view";
+import { buildReference } from "@/lib/raw-structure";
+import { deadlineText } from "@/lib/procedure";
 import { MISSING, STATUS_LABEL } from "@/lib/labels";
 import type { CaseRow } from "@/lib/case-rows";
 import type { DetailFocus } from "@/lib/detail-focus";
@@ -15,7 +22,7 @@ import type { Status } from "@/lib/types";
 // 메뉴를 옮겨 다녀도 열어 둔 탭이 남는다. 사건 데이터는 목록 화면이 등록해 둔 것을 쓴다(register).
 // 저장·수정은 상세정보(사건 상세 화면과 같은 칸)가 맡는다.
 
-export type PanelView = "info" | "related" | "raw" | "detail";
+export type PanelView = "info" | "related" | "raw" | "form" | "detail";
 type Tab = { id: string; view: PanelView; focus?: DetailFocus }; // focus: 상세정보를 열 때 내려갈 곳 (ADR-034)
 export type RelMode = "country" | "reason" | "lang" | "doc";
 
@@ -24,18 +31,20 @@ const VIEWS: [PanelView, string][] = [
   ["info", "접수 정보"],
   ["related", "사건 비교"],
   ["raw", "원본"],
+  ["form", "응답"],
   ["detail", "상세정보"],
 ];
 // 사건 패널 너비 (넓은 화면, 왼쪽 경계를 끌어서 바꾼다)
 // 기본은 화면 비율 — 목록 7 : 패널 3 (예전 4 : 6은 패널이 너무 커서 반으로 줄였다). 끌어서 바꾼 뒤에만 픽셀 값을 쓴다
 const WIDTH_RATIO = 30;
+const WIDTH_RATIO_RAW = 62; // 원본 탭을 볼 때는 읽기 좋게 자동으로 넓힌다 (끌어서 정한 너비가 있으면 그대로)
 const WIDTH_MIN = 300;
 const LIST_MIN = 420; // 목록이 이보다 좁아지지 않게
 
 export const PILL: Record<Status, string> = {
   new: "bg-brand-soft text-brand-ink",
   reviewing: "bg-[#EEF0F4] text-ink-soft",
-  needs_info: "bg-[#FDE7DC] text-[#A3461A]",
+  needs_info: "bg-warn-soft text-warn",
   in_progress: "bg-[#E4E9F0] text-ink",
   closed: "bg-white text-muted ring-1 ring-inset ring-[#DDE2E9]",
 };
@@ -80,7 +89,7 @@ export function AssignButton({ onAssign, pending, className }: { onAssign: () =>
         aria-label="배정 취소"
         title="취소"
         onClick={() => setAsking(false)}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#CBD2DC] bg-white text-muted hover:bg-canvas"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-white text-muted hover:bg-canvas"
       >
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
           <path d="M6 6l12 12M18 6L6 18" />
@@ -117,7 +126,6 @@ const noSubscribe = () => () => {};
 type PanelState = {
   activeId: string | null;
   open: (id: string, view?: PanelView, focus?: DetailFocus) => void;
-  openMany: (ids: string[]) => void; // 여러 사건을 탭으로 한 번에 — 대시보드 "배정받은 사건"
   register: (rows: CaseRow[]) => void;
   assign: (id: string) => void;
   assignMany: (ids: string[]) => void;
@@ -151,9 +159,8 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
   // 탭 목록과 선택 위치는 함께 바뀌므로 한 상태로 둔다
   const [{ tabs, active }, setPanel] = useState<{ tabs: Tab[]; active: number }>(() => ({
     tabs: (saved?.tabs ?? []).slice(-MAX_TABS).map(({ id, view }) => ({ id, view })),
-    active: Math.max(0, Math.min(saved?.active ?? 0, (saved?.tabs.length ?? 1) - 1)),
+    active: 0,
   }));
-  const setActive = (i: number) => setPanel((p) => ({ ...p, active: i }));
   const setView = (view: PanelView, focus?: DetailFocus) =>
     setPanel((p) => ({ ...p, tabs: p.tabs.map((t, i) => (i === p.active ? { ...t, view, focus } : t)) }));
   // 접수 정보의 "자세히 · 수정"으로 상세정보에 왔으면 그 제목으로 초점을 옮긴다 — 누른 버튼이 사라져 초점을 잃지 않게
@@ -169,21 +176,28 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
   const [width, setWidth] = useState<number | null>(saved?.width ?? null); // null = 기본 비율
   // 원본을 목록 칸 자리에 띄워 두기 (탭을 끌어 놓거나 버튼으로) — 칸은 둘(원본 | 패널)로 유지된다. 사건 탭을 바꿔도 그 사건의 원본이 따라온다
   const [pinned, setPinned] = useState(saved?.pinned ?? false);
+  const [evidence, setEvidence] = useState<{ quote: string } | null>(null); // AI 요약에서 누른 근거 구절 — 왼쪽에 띄운 원본이 그 자리로 간다
   const [dragRaw, setDragRaw] = useState(false); // 원본 탭을 끄는 중 — 놓을 자리를 보인다
   const boxRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
-  const stripRef = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<Map<string, CaseRow>>(new Map());
   const [relBy, setRelBy] = useState<RelMode[]>(["country", "reason"]); // 처음엔 같은 국가 + 같은 사유, 끄면 넓어짐 (ADR-038, QA 6)
   const [assigning, startAssign] = useTransition();
   const [assignError, setAssignError] = useState<string | null>(null);
 
-  // 넓힌 채로 사이드바 메뉴 등 다른 화면 링크를 누르면 원래 크기로 돌아가 그 화면이 보이게 한다
+  // 넓히거나 원본을 띄운 채 왼쪽 메뉴로 다른 화면에 가면, 패널을 오른쪽 책갈피로 접어 그 화면이 보이게 한다 (ADR-052).
+  // 책갈피를 누르면 보던 그대로(넓힘·띄운 원본) 펼쳐진다. 패널 안 링크는 넓힘만 풀어 바뀐 화면이 가려지지 않게 한다 (ADR-038).
+  const busyRef = useRef({ expanded: false, pinned: false });
+  useEffect(() => {
+    busyRef.current = { expanded: expandedRaw, pinned };
+  });
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      // 패널 안 링크도 포함 — 넓힌 채 누르면 바뀐 화면이 목록 자리에 가려져 아무 변화가 없어 보였다 (ADR-038)
       const a = (e.target as Element | null)?.closest?.("a[href^='/']");
-      if (a) setExpanded(false);
+      if (!a) return;
+      const fromMenu = !!a.closest("nav[aria-label='주 메뉴']");
+      if (fromMenu && (busyRef.current.expanded || busyRef.current.pinned)) setHidden(true);
+      setExpanded(false);
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
@@ -199,36 +213,17 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // focus: 상세정보를 열 때 내려갈 곳(예: 목록의 불충족 요건 → 보완 요청 칸, 그 항목 골라 둠)
+  const openId = useRef<string | null>(null); // 지금 열려 있는 사건 — 다른 사건을 열 때 저장 안 한 변경을 물어보려고
   const open = useCallback((id: string, view: PanelView = "info", focus?: DetailFocus) => {
+    // 같은 사건이 아닌데 저장하지 않은 변경이 있으면 물어본다 — 한 사건만 열려 있어 열면 그 칸이 사라진다 (ADR-059)
+    if (openId.current && openId.current !== id && hasUnsavedChanges("panel") && !window.confirm("저장하지 않은 변경이 있습니다. 다른 사건을 열면 사라집니다. 그래도 열까요?")) return;
     setHidden(false);
+    if (view === "raw") setPinned(false); // 원본을 이 탭에서 보려는 것 — 띄워 둔 원본과 겹치지 않게
     setPanel((p) => {
-      const i = p.tabs.findIndex((t) => t.id === id);
-      if (i >= 0) return { tabs: p.tabs.map((t, j) => (j === i ? { ...t, view, focus } : t)), active: i };
-      const next = [...p.tabs, { id, view, focus }].slice(-MAX_TABS); // 너무 많으면 가장 오래된 탭부터 닫는다
-      return { tabs: next, active: next.length - 1 };
+      const cur = p.tabs[0];
+      return { tabs: [{ ...(cur && cur.id === id ? cur : {}), id, view, focus }], active: 0 };
     });
   }, []);
-
-  // 여러 사건을 탭으로 한 번에 연다 (대시보드 "배정받은 사건"). 넘겨받은 순서대로 앞에 두고 첫 사건을 고른다.
-  // 탭은 MAX_TABS까지 — 넘치면 넘겨받은 것 먼저, 남는 자리에 열어 두었던 탭을 최근 것부터 남긴다.
-  const openMany = useCallback((ids: string[]) => {
-    const want = [...new Set(ids)].slice(0, MAX_TABS);
-    if (!want.length) return;
-    setHidden(false);
-    setPanel((p) => {
-      const mine = want.map((id) => p.tabs.find((t) => t.id === id) ?? { id, view: "info" as PanelView });
-      const room = MAX_TABS - mine.length;
-      const kept = room > 0 ? p.tabs.filter((t) => !want.includes(t.id)).slice(-room) : [];
-      return { tabs: [...mine, ...kept], active: 0 };
-    });
-  }, []);
-
-  const close = (i: number) =>
-    setPanel((p) => {
-      const next = p.tabs.filter((_, j) => j !== i);
-      const active = i < p.active ? p.active - 1 : Math.min(p.active, Math.max(0, next.length - 1));
-      return { tabs: next, active };
-    });
 
   const assign = useCallback((id: string) => {
     setAssignError(null);
@@ -277,15 +272,13 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     };
   }, [missing, register]);
 
-  // 단축키: [ ] 이전·다음 탭, x 지금 탭 닫기 — 글자를 입력하는 중에는 쓰지 않는다
+  // 단축키: x 지금 사건 닫기 — 글자를 입력하는 중에는 쓰지 않는다
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest("input, textarea, select, [contenteditable='true']")) return;
-      if (e.key === "[" || e.key === "]") {
-        setPanel((p) => (p.tabs.length ? { ...p, active: (p.active + (e.key === "]" ? 1 : p.tabs.length - 1)) % p.tabs.length } : p));
-      } else if (e.key === "x") {
+      if (e.key === "x") {
         setPanel((p) => {
           if (!p.tabs.length) return p;
           const next = p.tabs.filter((_, j) => j !== p.active);
@@ -318,38 +311,31 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
   };
 
   const tab = tabs[active];
+  useEffect(() => {
+    openId.current = tab?.id ?? null;
+  });
   const current = tab ? (rows.get(tab.id) ?? null) : null;
   const value = useMemo<PanelState>(
-    () => ({ activeId: mounted ? (current?.id ?? null) : null, open, openMany, register, assign, assignMany, assigning, assignError, fold: setHidden }),
-    [mounted, current, open, openMany, register, assign, assignMany, assigning, assignError],
+    () => ({ activeId: mounted ? (current?.id ?? null) : null, open, register, assign, assignMany, assigning, assignError, fold: setHidden }),
+    [mounted, current, open, register, assign, assignMany, assigning, assignError],
   );
   const all = useMemo(() => [...rows.values()], [rows]);
-
-  // 탭 줄: 마우스 휠을 세로로 굴려도 옆으로 넘어가게 (탭이 넘칠 때만)
-  useEffect(() => {
-    const el = stripRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      e.preventDefault();
-      el.scrollLeft += e.deltaY;
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [hidden, hasTabs]);
-
-  // 고른 탭이 가려져 있으면 보이게 옆으로 넘긴다
-  useEffect(() => {
-    const el = stripRef.current?.children[active] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active, tabs.length]);
 
   const iconBtn = "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-white";
 
   // 접어 두었거나(대시보드) 넓혔을 때는 목록 칸이 보이지 않으므로 띄우지 않는다
   const pinnedOn = pinned && !!current && !hidden && !expanded;
   // 원본을 목록 자리에 띄운다. 지금 화면이 원본이면 겹치지 않게 상세정보로 바꾼다
+  // AI 요약의 근거를 누르면 이 패널은 그대로 두고 왼쪽에 원본을 띄워 그 구절로 이동한다 (ADR-068)
+  const showEvidence = (quote: string) => {
+    setExpanded(false);
+    setHidden(false);
+    setPinned(true);
+    setEvidence({ quote }); // 누를 때마다 새 객체 — 같은 구절을 다시 눌러도 다시 이동한다
+    if (tab?.view === "raw") setView("info");
+  };
   const pinRaw = () => {
+    setEvidence(null);
     setPinned(true);
     setDragRaw(false);
     setHidden(false);
@@ -360,7 +346,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     <PanelContext.Provider value={value}>
       <div ref={boxRef} className="flex min-h-[calc(100vh-3.5rem)] flex-col overflow-hidden rounded-2xl lg:flex-row">
         {!hasTabs ? null : hidden ? (
-          <div className="order-1 flex shrink-0 border-b border-[#E8EBF0] bg-panel px-2 py-1.5 lg:sticky lg:top-0 lg:order-3 lg:h-[calc(100vh-3.5rem)] lg:w-10 lg:flex-col lg:items-center lg:border-b-0 lg:border-l lg:px-0 lg:py-2">
+          <div className="enter-fade order-1 flex shrink-0 border-b border-line bg-panel px-2 py-1.5 lg:sticky lg:top-0 lg:order-3 lg:h-[calc(100vh-3.5rem)] lg:w-10 lg:flex-col lg:items-center lg:border-b-0 lg:border-l lg:px-0 lg:py-2">
             {/* 접어 둔 우측 패널을 펼치는 버튼 — 사이드바 숨기기/보이기 버튼과 같은 모양(같은 아이콘을 좌우로 뒤집음, 같은 크기·색) */}
             <button
               type="button"
@@ -382,55 +368,21 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
                 // 기본: 전체의 30%, 단 목록이 LIST_MIN보다 좁아지지 않고 패널이 WIDTH_MIN보다 좁아지지 않게
                 "--panel-w":
                   width === null
-                    ? `clamp(${WIDTH_MIN}px, ${WIDTH_RATIO}%, calc(100% - ${LIST_MIN}px))`
+                    ? `clamp(${WIDTH_MIN}px, ${tab?.view === "raw" && !pinnedOn ? WIDTH_RATIO_RAW : WIDTH_RATIO}%, calc(100% - ${LIST_MIN}px))`
                     : `${width}px`,
               } as React.CSSProperties
             }
-            className={`order-1 flex min-h-0 flex-col border-[#E8EBF0] bg-panel lg:sticky lg:top-0 lg:order-3 lg:h-[calc(100vh-3.5rem)] ${
+            className={`enter-panel order-1 flex min-h-0 flex-col border-line bg-panel lg:sticky lg:top-0 lg:order-3 lg:h-[calc(100vh-3.5rem)] ${
+              // 폭이 부드럽게 바뀌는 건 원본 말고 다른 보기일 때만 — 원본(긴 글)으로 넘어갈 때는 딜레이 없이 바로 넓어진다 (ADR-058)
+              width === null && tab?.view !== "raw" ? "lg:transition-[width] lg:duration-200 lg:ease-out" : ""
+            } ${
               expanded ? "w-full" : "lg:w-[var(--panel-w)] lg:shrink-0"
             } ${expanded ? "" : "max-h-[70vh] border-b lg:max-h-none lg:border-b-0"}`}
           >
-            <div className="flex min-h-12 shrink-0 items-start border-b border-[#E8EBF0] pl-3 pr-2">
-              {/* 탭은 기본 너비에서 4개가 들어가는 크기(69px)까지 줄고, 5개부터는 옆으로 넘긴다.
-                  스크롤 막대는 탭 아래에 붙고 머리 줄이 그만큼 늘어난다 — 탭이 위로 밀려 잘리던 오류 */}
-              <div
-                ref={stripRef}
-                className="flex min-w-0 grow gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:thin]"
-                role="tablist"
-                aria-label="열어 둔 사건"
-              >
-                {tabs.map((t, i) => {
-                  const r = rows.get(t.id);
-                  const on = i === active;
-                  const no = r?.case_no.replace(/^예시-/, "") ?? "";
-                  return (
-                    <div
-                      key={t.id}
-                      title={r?.case_no}
-                      className={`flex h-12 min-w-[69px] max-w-[132px] flex-1 items-center border-b-2 ${on ? "border-[#EF7B3E]" : "border-transparent"}`}
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={on}
-                        onClick={() => setActive(i)}
-                        className={`h-full min-w-0 grow truncate pl-1.5 pr-0.5 text-left text-[13px] ${on ? "font-semibold text-ink" : "text-muted hover:text-ink"}`}
-                      >
-                        {no}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`${r?.case_no ?? ""} 탭 닫기`}
-                        onClick={() => close(i)}
-                        className="flex h-6 w-5 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white"
-                      >
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden>
-                          <path d="M6 6l12 12M18 6L6 18" />
-                        </svg>
-                      </button>
-                    </div>
-                  );
-                })}
+            <div className="flex min-h-12 shrink-0 items-start border-b border-line pl-3 pr-2">
+              {/* 한 번에 한 사건만 보인다 — 사건 번호가 제목이다 (ADR-059) */}
+              <div className="flex h-12 min-w-0 grow items-center pl-1.5">
+                <h2 className="min-w-0 truncate text-[15px] font-semibold text-ink">{tab ? (rows.get(tab.id)?.case_no ?? "") : ""}</h2>
               </div>
               <div className="ml-1 mt-2 flex shrink-0">
                 <button
@@ -446,6 +398,25 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
                   <span className="sr-only">우측 패널 숨기기</span>
                   <PanelIcon shown />
                 </button>
+                {tabs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (hasUnsavedChanges("panel") && !window.confirm("저장하지 않은 변경이 있습니다. 닫으면 사라집니다. 그래도 닫을까요?")) return;
+                      setPanel({ tabs: [], active: 0 });
+                      setPinned(false);
+                      setExpanded(false);
+                    }}
+                    data-tip="사건 닫기 (x)"
+                    data-tip-align="end"
+                    className={iconBtn}
+                  >
+                    <span className="sr-only">사건 닫기</span>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                )}
                 {tabs.length > 0 && (
                   <button
                     type="button"
@@ -465,8 +436,8 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
             </div>
 
             {current && (
-              <div className="flex shrink-0 items-center gap-2 border-b border-[#E8EBF0] px-3 py-2">
-                <div className={`flex min-w-0 grow gap-1 rounded-[9px] bg-[#EBEEF2] p-[3px] ${expanded ? "max-w-[66%]" : ""}`} role="group" aria-label={`${current.case_no} 보기 고르기`}>
+              <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
+                <div className={`flex min-w-0 grow gap-0.5 overflow-x-auto rounded-[9px] bg-[#EBEEF2] p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${expanded ? "max-w-[66%]" : ""}`} role="group" aria-label={`${current.case_no} 보기 고르기`}>
                   {VIEWS.map(([v, label]) => {
                     const isRaw = v === "raw";
                     const on = tab.view === v || (isRaw && pinnedOn);
@@ -492,10 +463,10 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
                           setView(v);
                         }}
                         title={isRaw ? (pinnedOn ? "옆에 띄운 원본을 닫고 이 탭에서 보기" : "끌어서 목록 자리에 놓으면 원본이 뜹니다") : undefined}
-                        className={`h-7 min-w-0 flex-1 truncate rounded-[7px] px-2 text-[13px] transition-colors ${isRaw && !pinnedOn ? "cursor-grab active:cursor-grabbing" : ""} ${on ? "bg-white font-semibold text-ink" : "text-muted hover:bg-white hover:text-ink"}`}
+                        className={`h-7 min-w-fit flex-1 whitespace-nowrap rounded-[7px] px-2 text-[13px] transition-colors ${isRaw && !pinnedOn ? "cursor-grab active:cursor-grabbing" : ""} ${on ? "bg-white font-semibold text-ink" : "text-muted hover:bg-white hover:text-ink"}`}
                       >
                         {label}
-                        {isRaw && pinnedOn && <span className="ml-1 text-[11px] font-normal text-[#A3461A]">왼쪽</span>}
+                        {isRaw && pinnedOn && <span className="ml-1 text-xs font-normal text-warn">왼쪽</span>}
                       </button>
                     );
                   })}
@@ -518,10 +489,10 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            <div className="min-h-0 grow overflow-y-auto p-5" role="tabpanel">
-              <div className={expanded ? "w-full max-w-[880px]" : ""}>
+            <div className={`min-h-0 grow overflow-y-auto p-5 ${tab?.view === "raw" ? "bg-white" : ""}`} role="tabpanel">
+              <div key={`${current?.id ?? ""}-${tab?.view ?? ""}`} className={`${tab?.view === "raw" ? "" : "enter-tab"} ${expanded ? "w-full max-w-[880px]" : ""}`}>
                 {!current && (
-                  <p className="rounded-[10px] border border-dashed border-[#CBD2DC] p-4 text-[13px] leading-5 text-muted">
+                  <p className="rounded-[10px] border border-dashed border-line-strong p-4 text-[13px] leading-5 text-muted">
                     열어 둔 사건이 없습니다. 목록에서 사건을 누르면 여기에 탭으로 열립니다.
                   </p>
                 )}
@@ -533,12 +504,21 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
                       focusDetailHead.current = true;
                       setView("detail");
                     }}
+                    onFill={() => setView("detail", { section: "tags" })}
+                    onEvidence={showEvidence}
                     assigning={assigning}
                     error={assignError}
                   />
                 )}
                 {current && tab.view === "related" && <RelatedCases row={current} rows={all} relBy={relBy} setRelBy={setRelBy} open={open} />}
-                {current && tab.view === "raw" && <RawTab row={current} />}
+                {current && tab.view === "raw" && <RawTab row={current} others={all} jumpKey={tab.focus?.section === "hint" || tab.focus?.section === "evidence" ? tab.focus : null} evidence={tab.focus?.section === "evidence" ? tab.focus.quote : null} />}
+                {current && tab.view === "form" && (
+                  <>
+                    <h2 className="text-base font-semibold">{current.case_no} 응답</h2>
+                    <p className="mb-3 mt-1 text-xs text-muted">인테이크 폼의 문항별 응답 · 받은 그대로 · 고치지 않음</p>
+                    <FormView key={current.id} id={current.id} rawText={current.raw_text} />
+                  </>
+                )}
                 {current && tab.view === "detail" && (
                   <>
                     <h2
@@ -575,7 +555,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
               if (e.key === "ArrowLeft") setWidth(clampWidth(now + 24));
               if (e.key === "ArrowRight") setWidth(clampWidth(now - 24));
             }}
-            className="hidden w-1.5 shrink-0 cursor-col-resize border-l border-[#E8EBF0] bg-panel outline-none hover:bg-[#E8EBF0] focus-visible:bg-[#E8EBF0] lg:sticky lg:top-0 lg:order-2 lg:block lg:h-[calc(100vh-3.5rem)]"
+            className="hidden w-1.5 shrink-0 cursor-col-resize border-l border-line bg-panel outline-none hover:bg-line focus-visible:bg-line lg:sticky lg:top-0 lg:order-2 lg:block lg:h-[calc(100vh-3.5rem)]"
           />
         )}
         {/* 넓혔을 때는 목록을 감추기만 한다 — 고른 탭·조건이 그대로 남게 */}
@@ -583,7 +563,16 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
         <div className={`relative order-2 min-w-0 grow lg:order-1 ${expanded ? "hidden" : ""}`}>
           <div className={pinnedOn ? "hidden" : ""}>{children}</div>
           {/* 원본을 놓으면 목록 칸 자리에 들어간다 (목록은 감추기만 해서 고른 조건이 그대로 남는다) */}
-          {pinnedOn && current && <RawPane key={current.id} row={current} onClose={() => setPinned(false)} />}
+          {pinnedOn && current && <RawPane
+              key={current.id}
+              row={current}
+              others={all}
+              evidence={evidence}
+              onClose={() => {
+                setPinned(false);
+                setEvidence(null);
+              }}
+            />}
           {dragRaw && current && !pinnedOn && <DropZone onDrop={pinRaw} className="inset-3" />}
         </div>
       </div>
@@ -608,7 +597,7 @@ function DropZone({ onDrop, className }: { onDrop: () => void; className: string
         onDrop();
       }}
       className={`absolute z-20 flex items-center justify-center rounded-2xl border-2 border-dashed text-sm font-semibold ${
-        over ? "border-[#EF7B3E] bg-[#FFF3D6]/95 text-ink" : "border-[#CBD2DC] bg-white/85 text-muted"
+        over ? "border-[#EF7B3E] bg-[#FFF3D6]/95 text-ink" : "border-line-strong bg-white/85 text-muted"
       } ${className}`}
     >
       <span className="pointer-events-none text-center leading-6">
@@ -621,14 +610,27 @@ function DropZone({ onDrop, className }: { onDrop: () => void; className: string
 }
 
 // 옆에 띄운 원본 — 보던 화면(상세정보 등)과 나란히. 글자 크기를 키울 수 있고, 닫으면 원래 탭 모양으로 돌아간다.
-function RawPane({ row, onClose }: { row: CaseRow; onClose: () => void }) {
+// 같은 서식을 쓴 다른 사건의 원문과 비교한 기준 — 서식 글(회색)과 적어 넣은 글(검정)을 가르는 데 쓴다 (ADR-056)
+function useReference(row: CaseRow, others: CaseRow[]) {
+  return useMemo(
+    () =>
+      buildReference(
+        row.raw_text,
+        others.filter((o) => o.id !== row.id).map((o) => o.raw_text),
+      ),
+    [row.raw_text, row.id, others],
+  );
+}
+
+function RawPane({ row, others, evidence, onClose }: { row: CaseRow; others: CaseRow[]; evidence: { quote: string } | null; onClose: () => void }) {
   const [big, setBig] = useState(false);
+  const reference = useReference(row, others);
   return (
     <aside
       aria-label={`${row.case_no} 원본`}
       className="flex max-h-[60vh] min-h-0 flex-col bg-white lg:sticky lg:top-0 lg:h-[calc(100vh-3.5rem)] lg:max-h-none"
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-[#E8EBF0] bg-[#FAFBFC] px-4 py-2">
+      <div className="flex shrink-0 items-center gap-2 border-b border-line bg-[#FAFBFC] px-4 py-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">{row.case_no} 원본</h2>
         <span className="hidden shrink-0 text-xs text-muted xl:inline">받은 그대로 · 고치지 않음</span>
         <div className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap">
@@ -636,47 +638,36 @@ function RawPane({ row, onClose }: { row: CaseRow; onClose: () => void }) {
             type="button"
             aria-pressed={big}
             onClick={() => setBig((v) => !v)}
-            className={`h-7 rounded-lg border px-2 text-xs font-medium ${big ? "border-ink bg-ink text-white" : "border-[#CBD2DC] bg-white text-ink-soft hover:bg-canvas"}`}
+            className={`h-7 rounded-lg border px-2 text-xs font-medium ${big ? "border-ink bg-ink text-white" : "border-line-strong bg-white text-ink-soft hover:bg-canvas"}`}
           >
             글자 크게
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="h-7 rounded-lg border border-[#CBD2DC] bg-white px-2 text-xs font-medium text-ink-soft hover:bg-canvas"
+            className="h-7 rounded-lg border border-line-strong bg-white px-2 text-xs font-medium text-ink-soft hover:bg-canvas"
           >
             닫기
           </button>
         </div>
       </div>
       <div className="min-h-0 grow overflow-y-auto p-4">
-        {row.detentionHint && !row.detained && (
-          <p className="mb-3 rounded-lg bg-[#FDE7DC] px-3 py-2 text-xs text-[#A3461A]">
-            원문에서 &ldquo;{row.detentionHint}&rdquo; 표현이 보입니다. 구금 여부를 확인하세요.
-          </p>
-        )}
-        <div className={`whitespace-pre-wrap break-words font-serif ${big ? "text-[18px] leading-[1.9]" : "text-[15px] leading-[1.8]"}`}>
-          {row.raw_text}
-        </div>
+        <RawView text={row.raw_text} big={big} hint={evidence?.quote ?? row.detentionHint} notice={!evidence && !row.detained} jumpKey={evidence} reference={reference} />
       </div>
     </aside>
   );
 }
 
-function RawTab({ row }: { row: CaseRow }) {
+function RawTab({ row, others, jumpKey, evidence }: { row: CaseRow; others: CaseRow[]; jumpKey: object | null; evidence: string | null }) {
+  const reference = useReference(row, others);
   return (
     <>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold">{row.case_no} 원본</h2>
         <span className="text-xs text-muted">받은 그대로 · 고치지 않음</span>
       </div>
-      {row.detentionHint && !row.detained && (
-        <p className="mt-3 rounded-lg bg-[#FDE7DC] px-3 py-2 text-xs text-[#A3461A]">
-          원문에서 &ldquo;{row.detentionHint}&rdquo; 표현이 보입니다. 구금 여부를 확인하세요.
-        </p>
-      )}
-      <div className="mt-3.5 whitespace-pre-wrap break-words rounded-[10px] border border-[#E8EBF0] bg-white p-[18px] font-serif text-base leading-[1.75]">
-        {row.raw_text}
+      <div className="mt-3.5 rounded-[10px] border border-line bg-white p-[18px]">
+        <RawView text={row.raw_text} hint={evidence ?? row.detentionHint} notice={!evidence && !row.detained} jumpKey={jumpKey} reference={reference} />
       </div>
     </>
   );
@@ -737,7 +728,7 @@ export function RelatedCases({
               aria-pressed={on}
               onClick={() => toggle(k)}
               className={`flex h-7 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[13px] ${
-                on ? "border-transparent bg-brand-soft font-medium text-ink" : "border-[#CBD2DC] bg-white text-ink-soft hover:bg-canvas"
+                on ? "border-transparent bg-brand-soft font-medium text-ink" : "border-line-strong bg-white text-ink-soft hover:bg-canvas"
               }`}
             >
               {on && (
@@ -752,7 +743,7 @@ export function RelatedCases({
       </div>
       <ul>
         {related.map((r) => (
-          <li key={r.id} onClick={onRowClick(() => open(r.id))} className="-mx-2 cursor-pointer rounded-lg border-t border-[#E8EBF0] px-2 py-3 hover:bg-white">
+          <li key={r.id} onClick={onRowClick(() => open(r.id))} className="-mx-2 cursor-pointer rounded-lg border-t border-line px-2 py-3 hover:bg-white">
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => open(r.id)} className="text-sm font-semibold hover:underline">
                 {r.case_no}
@@ -784,12 +775,16 @@ function InfoTab({
   row,
   onAssign,
   onDetail,
+  onFill,
+  onEvidence,
   assigning,
   error,
 }: {
   row: CaseRow;
   onAssign: () => void;
   onDetail: () => void; // 같은 패널의 상세정보 보기로 — 정리 항목·진행 상태를 거기서 고친다
+  onFill: () => void; // 같은 패널의 상세정보에서 정리 항목 칸으로 — 빠진 항목을 채운다
+  onEvidence: (quote: string) => void; // AI 요약의 근거 구절을 눌러 원본의 그 자리로
   assigning: boolean;
   error: string | null;
 }) {
@@ -803,34 +798,62 @@ function InfoTab({
     ["담당자", row.assignee ?? "미배정"],
     ...(row.closed_at ? ([["종결일", row.closed_at]] as [string, string][]) : []),
   ];
-  const have = row.cells.filter(Boolean).length;
-  const missing = ITEM_LABELS.filter((_, i) => !row.cells[i]);
+  const have = row.ready.filter(Boolean).length;
+  const missing = READY_LABELS.filter((_, i) => !row.ready[i]);
   return (
     <>
       <h2 className="text-base font-semibold">{row.case_no} 접수 정보</h2>
+      <AiSummaryBox key={`summary-${row.id}`} intakeId={row.id} caseNo={row.case_no} onEvidence={onEvidence} />
       <dl className="mt-3.5 text-sm">
         {info.map(([k, v]) => (
-          <div key={k} className="flex gap-3 border-t border-[#E8EBF0] py-[7px]">
+          <div key={k} className="flex gap-3 border-t border-line py-[7px]">
             <dt className="w-[72px] shrink-0 text-muted">{k}</dt>
             <dd className={v === MISSING ? "text-muted" : ""}>{v}</dd>
           </div>
         ))}
       </dl>
       <h3 className="mb-2 mt-5 text-sm font-semibold">
-        정리 상태 <span className="font-normal tabular-nums text-muted">{have}/6</span>
+        정리 현황 <span className="font-normal tabular-nums text-muted">{have}/{READY_LABELS.length}</span>
       </h3>
-      <div className="grid grid-cols-6 gap-1">
-        {ITEM_LABELS.map((label, i) => (
-          <div key={label}>
-            <div className={`h-2 rounded-sm ${row.cells[i] ? "bg-brand ring-1 ring-inset ring-[#E2B53C]" : "border border-dashed border-[#B8C0CC]"}`} />
-            <p className={`mt-1 text-xs ${row.cells[i] ? "text-ink-soft" : "text-[#B3262A]"}`}>{label}</p>
-          </div>
+      <ul className="flex flex-wrap gap-1.5" title="칸이 비었는지만 봅니다. 내용이 충분한지는 원문으로 확인하세요.">
+        {READY_LABELS.map((label, i) => (
+          <li key={label}>
+            {row.ready[i] ? (
+              <span className="inline-flex rounded-md bg-line-soft px-2 py-1 text-[13px] text-ink-soft">
+                <span className="sr-only">입력됨 </span>✓ {label}
+              </span>
+            ) : (
+              // 빠진 항목은 누르면 상세정보의 정리 항목 칸으로 간다
+              <button
+                type="button"
+                onClick={onFill}
+                aria-label={`${label} 빠짐, 눌러서 입력`}
+                className="inline-flex cursor-pointer rounded-md border border-warn/40 bg-warn-soft px-2 py-1 text-[13px] font-medium text-warn hover:border-warn"
+              >
+                ＋ {label}
+              </button>
+            )}
+          </li>
         ))}
-      </div>
-      <p className="mt-3 text-[13px] text-muted">
-        {missing.length ? `${missing.join(" · ")} 항목에 해당하는 말이 원문에서 보이지 않습니다.` : "여섯 항목에 해당하는 말이 모두 원문에 있습니다."}
-        <span className="block text-xs">낱말을 찾은 결과입니다. 내용이 충분한지는 원문으로 확인하세요.</span>
-      </p>
+      </ul>
+      {missing.length > 0 ? (
+        <button type="button" onClick={onFill} className="mt-2.5 cursor-pointer text-[13px] font-medium text-warn underline underline-offset-2 hover:no-underline">
+          빠진 {missing.length}개 입력하기 →
+        </button>
+      ) : (
+        <p className="mt-2.5 text-[13px] font-medium text-ok">모두 정리됨</p>
+      )}
+      {(row.deadline || row.openRequests > 0) && (
+        <p className="mt-2 flex flex-wrap gap-1.5 text-[13px] font-medium">
+          {row.openRequests > 0 && <span className="rounded-md bg-warn-soft px-2 py-0.5 text-warn">보완 요청 중{row.openRequests > 1 ? ` ${row.openRequests}` : ""}</span>}
+          {row.deadline && (
+            <span className={`rounded-md px-2 py-0.5 ${row.deadline.left < 0 ? "bg-danger-soft text-danger" : row.deadline.left <= 14 ? "bg-warn-soft text-warn" : "bg-line-soft text-ink-soft"}`}>
+              {deadlineText(row.deadline)} · {row.deadline.dueOn}
+            </span>
+          )}
+        </p>
+      )}
+      <CaseFilesBox key={`files-${row.id}`} intakeId={row.id} />
       <div className="mt-3.5 flex flex-wrap gap-2">
         {!row.assigneeId && row.status !== "closed" && (
           <AssignButton
@@ -843,7 +866,7 @@ function InfoTab({
         <button
           type="button"
           onClick={onDetail}
-          className="flex h-8 items-center whitespace-nowrap rounded-lg border border-[#CBD2DC] bg-white px-3.5 text-[13px] font-medium hover:bg-canvas"
+          className="flex h-8 items-center whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-[13px] font-medium hover:bg-canvas"
         >
           자세히 · 수정
         </button>

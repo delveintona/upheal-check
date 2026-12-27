@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { requireStaff } from "@/lib/dal";
 import { closedDates, getIntake, getStatusHistory, listCountries, listIntakes, listStaff } from "@/lib/intakes";
 import { toCaseRows } from "@/lib/case-rows";
-import { listInfoRequests } from "@/lib/info-requests";
+import { listInfoRequests, openRequestCounts } from "@/lib/info-requests";
 import { MISSING, SOURCE_LABEL, STATUS_LABEL } from "@/lib/labels";
 import { occurredYearMax } from "@/lib/occurred-year";
 import { detentionHint } from "@/lib/rules";
@@ -50,16 +50,17 @@ async function IntakeContent({ params }: { params: Promise<{ id: string }> }) {
   const intake = await getIntake(id);
   if (!intake) notFound();
 
-  const [history, staff, countries, all, closed, infoRequests] = await Promise.all([
+  const [history, staff, countries, all, closed, infoRequests, openCounts] = await Promise.all([
     getStatusHistory(intake.id),
     listStaff(),
     listCountries(),
     listIntakes(),
     closedDates(),
     listInfoRequests(intake.id),
+    openRequestCounts(),
   ]);
   // 관련 사건은 가운데 패널과 같은 기준으로 브라우저에서 고른다 (ADR-029)
-  const rows = toCaseRows(all, closed);
+  const rows = toCaseRows(all, closed, openCounts);
   const self = rows.find((r) => r.id === intake.id);
   const hint = detentionHint(intake.raw_text);
   const suggestion = classify(intake.raw_text, countries);
@@ -128,13 +129,17 @@ async function IntakeContent({ params }: { params: Promise<{ id: string }> }) {
 
           <Panel id={PAGE_IDS.tags} title="정리 항목" aside={<SaveStatus scope={SCOPE} intakeId={intake.id} block="tags" />}>
             <TagForm
-              key={`${intake.tag?.country}|${intake.tag?.reason}|${intake.tag?.occurred_year}|${documentsOf(intake.tag?.extra).join(",")}`}
+              key={`${intake.tag?.country}|${intake.tag?.reason}|${intake.tag?.occurred_year}|${intake.tag?.procedure_stage}|${intake.tag?.decision_notified_on}|${intake.tag?.residence_status}|${intake.tag?.residence_expires_on}|${documentsOf(intake.tag?.extra).join(",")}`}
               intakeId={intake.id}
               caseNo={intake.case_no}
               country={intake.tag?.country ?? null}
               reason={intake.tag?.reason ?? null}
               occurredYear={intake.tag?.occurred_year ?? null}
               yearMax={occurredYearMax()}
+              procedureStage={intake.tag?.procedure_stage ?? null}
+              decisionNotifiedOn={intake.tag?.decision_notified_on ?? null}
+              residenceStatus={intake.tag?.residence_status ?? null}
+              residenceExpiresOn={intake.tag?.residence_expires_on ?? null}
               documents={documentsOf(intake.tag?.extra)}
               countries={countries}
               suggestion={suggestion}

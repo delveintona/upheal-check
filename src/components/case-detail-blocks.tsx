@@ -97,7 +97,12 @@ export function CaseDetailBlocks({ id, focus }: { id: string; focus?: DetailFocu
   // focus 객체가 바뀔 때마다(다른 요건을 누름) 다시 내려간다. 고를 항목은 InfoRequestForm의 defaultItem으로.
   const loaded = !!detail;
   useEffect(() => {
-    if (!loaded || focus?.section !== "request") return;
+    if (!loaded) return;
+    if (focus?.section === "tags") {
+      document.getElementById(IDS.tags)?.scrollIntoView({ block: "start" });
+      return;
+    }
+    if (focus?.section !== "request") return;
     const block = requestRef.current;
     block?.scrollIntoView({ block: "start" });
     block?.querySelector<HTMLTextAreaElement>("textarea[name='message']")?.focus({ preventScroll: true });
@@ -128,7 +133,7 @@ export function CaseDetailBlocks({ id, focus }: { id: string; focus?: DetailFocu
   const d = detail;
   const files = { count: d.raw_attachments.length, targetId: IDS.files, where: "접수 정보" };
   return (
-    <div className="space-y-4">
+    <div className="enter-fade space-y-4">
       {failed && (
         <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">
           <p>최신 내용을 다시 불러오지 못했습니다. 보이는 내용이 예전 것일 수 있습니다.</p>
@@ -154,13 +159,17 @@ export function CaseDetailBlocks({ id, focus }: { id: string; focus?: DetailFocu
 
       <Block id={IDS.tags} title="정리 항목" aside={<SaveStatus scope={SCOPE} intakeId={d.id} block="tags" />}>
         <TagForm
-          key={`${d.country}|${d.reason}|${d.occurred_year}|${d.documents.join(",")}`}
+          key={`${d.country}|${d.reason}|${d.occurred_year}|${d.procedure_stage}|${d.decision_notified_on}|${d.residence_status}|${d.residence_expires_on}|${d.documents.join(",")}`}
           intakeId={d.id}
           caseNo={d.case_no}
           country={d.country}
           reason={d.reason}
           occurredYear={d.occurred_year}
           yearMax={d.occurred_year_max}
+          procedureStage={d.procedure_stage}
+          decisionNotifiedOn={d.decision_notified_on}
+          residenceStatus={d.residence_status}
+          residenceExpiresOn={d.residence_expires_on}
           documents={d.documents}
           countries={d.countries}
           suggestion={d.suggestion}
@@ -196,7 +205,7 @@ export function CaseDetailBlocks({ id, focus }: { id: string; focus?: DetailFocu
           key={d.infoRequests.length}
           intakeId={d.id}
           fromApplicant={Boolean(d.applicant_id)}
-          defaultItem={focus?.item}
+          defaultItem={focus?.section === "request" ? focus.item : undefined}
           files={files}
           scope={SCOPE}
           onSaved={reload}
@@ -231,7 +240,7 @@ export function CaseDetailBlocks({ id, focus }: { id: string; focus?: DetailFocu
 
 function RetryButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="h-8 rounded-lg border border-[#CBD2DC] bg-white px-3.5 text-[13px] font-medium text-ink hover:bg-canvas">
+    <button type="button" onClick={onClick} className="h-8 rounded-lg border border-line-strong bg-white px-3.5 text-[13px] font-medium text-ink hover:bg-canvas">
       다시 시도
     </button>
   );

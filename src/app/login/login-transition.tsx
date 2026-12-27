@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
 // 로그인한 뒤 다음 화면이 뜰 때까지의 안내 (ADR-035).
-// 로그인이 맞으면 서버가 업무 화면(/mine)이나 신청 화면(/apply)으로 보내는데, 그 화면을 다 받기까지 몇 초에서
+// 로그인이 맞으면 서버가 업무 화면(/dashboard)이나 신청 화면(/apply)으로 보내는데, 그 화면을 다 받기까지 몇 초에서
 // 10초쯤 걸리는 동안 주소만 바뀌고 로그인 폼이 그대로 보여 실패한 것처럼 보였다(QA).
 // 그동안 첫 화면 전체를 가리고 "업무 화면을 여는 중…"을 띄우며, 첫 화면 내용은 inert로 막아
 // 화면 읽기 프로그램이 히어로·로그인 폼을 읽지 않게 한다. 다음 화면이 뜨면 첫 화면은 Next가 숨겨 둔다(Activity, display:none).

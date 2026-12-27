@@ -9,14 +9,14 @@ brd.md → cps.md → design.md → plan.md → todo.md → test.md
 (보조: stack.md, adr.md, log.md)
 
 ## 기술 스택
-stack.md 참조 (Next.js + TypeScript + Tailwind, Supabase 프로젝트 `upheal`, 외부 AI API 금지)
+stack.md 참조 (Next.js + TypeScript + Tailwind, Supabase 프로젝트 `upheal`, 외부 AI API는 원문 요약 한 곳만 예외 — ADR-061)
 
 ## 절대 원칙
 - 원문(raw_text)은 절대 수정·삭제·요약·번역하지 않는다. 원문 수정 API를 만들지 않는다.
 - **가상·완전 비식별 데이터만** Supabase(클라우드)에 올린다. 어필의 실제 인테이크는 어필·멘토 합의(또는 내부 호스팅 이전) 전까지 절대 넣지 않는다.
-- 외부 AI API로 인테이크 데이터를 보내지 않는다.
+- 외부 AI API로 인테이크 데이터를 보내지 않는다. **예외(ADR-061): 실무자가 '요약하기'를 눌렀을 때 그 사건의 원문을 Supabase Edge Function(summarize)을 거쳐 Google Gemini(무료 API)로 보내 요약만 받는다.** 가상·비식별 데이터에서만 쓰고, 어필·멘토 합의 전 실제 인테이크는 여전히 넣지 않는다. Gemini 키는 Supabase Secrets(GEMINI_API_KEY)에만 두고 앱·저장소·클라이언트에 노출하지 않는다. 무료 등급은 보낸 내용을 구글이 서비스 개선에 쓸 수 있어 가상·비식별 데이터 외에는 쓰지 않는다.
 - Supabase service_role 키를 클라이언트/저장소에 노출하지 않는다. 모든 테이블에 RLS를 켠다.
-- AI 요약·번역·조력 여부 판단 기능을 넣지 않는다. 분류와 표시만.
+- AI 번역·조력 여부 판단 기능을 넣지 않는다. 요약은 위 예외 한 곳만, 참고용으로 원문과 따로 보이고 원문은 고치지 않는다.
 - 실제 개인정보를 코드/시드/로그에 넣지 않는다. 예시는 가상·비식별 데이터만.
 - UI는 화려하지 않은 LMS·ERP 스타일.
 

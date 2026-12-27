@@ -14,10 +14,10 @@ import { answerRequest, registerShared, sendShareRequest, withdrawShared, type S
 // 누가 무엇을 할 수 있는지는 DB 함수가 정한다 — 여기서는 할 수 없는 버튼을 보이지 않을 뿐이다.
 
 const btn =
-  "h-8 whitespace-nowrap rounded-lg border border-[#CBD2DC] bg-white px-3.5 text-[13px] font-medium hover:bg-canvas disabled:opacity-60";
+  "h-8 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-[13px] font-medium hover:bg-canvas disabled:opacity-60";
 const primary = "h-8 whitespace-nowrap rounded-lg bg-ink px-3.5 text-[13px] font-medium text-white hover:bg-accent-dark disabled:opacity-60";
 const area =
-  "w-full rounded-lg border border-[#CBD2DC] bg-white px-2.5 py-2 text-[13px] text-ink placeholder:text-muted focus:border-ink focus:outline-none";
+  "w-full rounded-lg border border-line-strong bg-white px-2.5 py-2 text-[13px] text-ink placeholder:text-muted focus:border-ink focus:outline-none";
 const MESSAGE_MAX = 1000;
 
 const STATUS_LABEL: Record<ShareRequestStatus, string> = { open: "답 대기", accepted: "수락", declined: "거절" };
@@ -310,7 +310,7 @@ function RequestForm({
           className={area}
         />
       </label>
-      <p id={noteId} className="text-xs text-[#A3461A]">
+      <p id={noteId} className="text-xs text-warn">
         개인정보를 적지 마세요. 수락해도 사건 내용이 넘어오지 않습니다 — 자료는 단체끼리 주고받습니다
       </p>
       <div className="flex gap-2">
@@ -511,7 +511,7 @@ function RegisterForm({
         </label>
       </div>
       <div id={noteId} className="space-y-1 text-xs">
-        <p className="text-[#A3461A]">드문 국가·연도·사유는 그것만으로 사건이 짐작될 수 있습니다</p>
+        <p className="text-warn">드문 국가·연도·사유는 그것만으로 사건이 짐작될 수 있습니다</p>
         <p className="text-muted">
           등록하면 다른 단체 실무자에게 우리 단체 이름과 국가·발생 연도·사유·등록 날짜가 보입니다. 접수번호와 원문은 보이지 않습니다.
           고치기는 없습니다 — 내리고 다시 올립니다.

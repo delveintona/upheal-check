@@ -3,6 +3,7 @@ import { cache } from "react";
 import { createClient } from "./supabase/server";
 import { DOCUMENT_KEYS, isDocumentKey, type DocumentKey } from "./documents";
 import { OCCURRED_YEAR_MIN, occurredYearMax, parseOccurredYear } from "./occurred-year";
+import { isStage, type Stage } from "./procedure";
 import {
   REASONS,
   SOURCES,
@@ -38,6 +39,8 @@ export type CaseSort = (typeof CASE_SORTS)[number];
 
 const LIST_COLUMNS =
   "id, case_no, received_at, source, language, status, is_detained, raw_text, assignee_id, assignee:profiles!intakes_assignee_id_fkey(name)";
+// 원문이 필요 없는 화면(대시보드·통계)용 — 사건이 많아질수록 원문이 목록 조회의 대부분을 차지한다
+const LIGHT_COLUMNS = LIST_COLUMNS.replace(" raw_text,", "");
 
 type RawRow = Record<string, unknown> & { intake_tags?: unknown; assignee?: unknown };
 
@@ -53,17 +56,26 @@ function flatten<T>({ intake_tags, assignee, ...rest }: RawRow): T {
 
 const MISSING_COUNTRY = "__missing__";
 
-export async function listIntakes(filters: IntakeFilters = {}): Promise<IntakeListItem[]> {
+// 어필 설문 반영 칸 (ADR-051). 마이그레이션 전에는 DB에 없다 — 그때는 이 칸을 뺀 조회로 다시 시도해서 앱이 멈추지 않게 한다.
+const NEW_TAG_COLUMNS = "procedure_stage, decision_notified_on, residence_status, residence_expires_on";
+const NEW_TAG_KEYS = ["procedure_stage", "decision_notified_on", "residence_status", "residence_expires_on"] as const;
+function isMissingColumn(error: { code?: string; message?: string } | null) {
+  return !!error && (error.code === "42703" || /does not exist|could not find/i.test(error.message ?? ""));
+}
+
+export async function listIntakes(filters: IntakeFilters = {}, opts: { withText?: boolean } = {}): Promise<IntakeListItem[]> {
+  const columns = opts.withText === false ? LIGHT_COLUMNS : LIST_COLUMNS;
   const supabase = await createClient();
   const countries = filters.country ?? [];
   const wantsMissingCountry = countries.includes(MISSING_COUNTRY);
   const namedCountries = countries.filter((c) => c !== MISSING_COUNTRY);
   const filtersOnTag = countries.length > 0 || (filters.reason?.length ?? 0) > 0 || (filters.doc?.length ?? 0) > 0;
-  const tagJoin = filtersOnTag ? "intake_tags!inner(country, reason, extra)" : "intake_tags(country, reason, extra)";
+  const build = (tagColumns: string) => {
+  const tagJoin = filtersOnTag ? `intake_tags!inner(${tagColumns})` : `intake_tags(${tagColumns})`;
 
   let query = supabase
     .from("intakes")
-    .select(`${LIST_COLUMNS}, ${tagJoin}`)
+    .select(`${columns}, ${tagJoin}`)
     // 구금 확정 건이 대기열 맨 위 (워크시트 2 "긴급 건 표시")
     .order("is_detained", { ascending: false })
     .order("received_at", { ascending: false, nullsFirst: false })
@@ -91,8 +103,11 @@ export async function listIntakes(filters: IntakeFilters = {}): Promise<IntakeLi
     const pattern = quote(`*${filters.q.replace(/[%_\\]/g, (c) => `\\${c}`)}*`);
     query = query.or(`case_no.ilike.${pattern},language.ilike.${pattern},raw_text.ilike.${pattern}`);
   }
+  return query;
+  };
 
-  const { data, error } = await query;
+  let { data, error } = await build(`country, reason, extra, ${NEW_TAG_COLUMNS}`);
+  if (isMissingColumn(error)) ({ data, error } = await build("country, reason, extra"));
   if (error) throw new Error(`인테이크 목록 조회 실패: ${error.message}`);
 
   return ((data ?? []) as unknown as RawRow[]).map((row) => flatten<IntakeListItem>(row));
@@ -106,11 +121,14 @@ function quote(v: string) {
 export async function getIntake(id: string): Promise<IntakeDetail | null> {
   if (!isUuid(id)) return null;
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("intakes")
-    .select(`${LIST_COLUMNS}, assignee_id, applicant_id, raw_attachments, created_at, intake_tags(country, reason, occurred_year, extra, tagged_at)`)
-    .eq("id", id)
-    .maybeSingle();
+  const get = (tagColumns: string) =>
+    supabase
+      .from("intakes")
+      .select(`${LIST_COLUMNS}, assignee_id, applicant_id, raw_attachments, created_at, intake_tags(${tagColumns})`)
+      .eq("id", id)
+      .maybeSingle();
+  let { data, error } = await get(`country, reason, occurred_year, extra, tagged_at, ${NEW_TAG_COLUMNS}`);
+  if (isMissingColumn(error)) ({ data, error } = await get("country, reason, occurred_year, extra, tagged_at"));
 
   if (error) throw new Error(`인테이크 조회 실패: ${error.message}`);
   if (!data) return null;
@@ -188,10 +206,16 @@ export type TagInput = {
   reason: Reason | null;
   occurred_year?: number | null;
   documents?: DocumentKey[];
+  // 어필 설문 반영 (ADR-051) — undefined면 건드리지 않고, null이면 비운다
+  procedure_stage?: Stage | null;
+  decision_notified_on?: string | null;
+  residence_status?: string | null;
+  residence_expires_on?: string | null;
 };
 export type WorkflowInput = { status?: Status; assignee_id?: string | null; is_detained?: boolean };
 
-export async function updateTags(intakeId: string, input: TagInput, userId: string) {
+// 반환: skippedNew — 새 칸(절차 정보 4칸)에 값이 있었는데 DB에 칸이 없어 그것만 저장하지 못했다 (마이그레이션 전)
+export async function updateTags(intakeId: string, input: TagInput, userId: string): Promise<{ skippedNew: boolean }> {
   if (!isUuid(intakeId)) throw new Error("잘못된 인테이크 ID입니다");
   const supabase = await createClient();
   const { documents, occurred_year, ...rest } = input;
@@ -203,17 +227,62 @@ export async function updateTags(intakeId: string, input: TagInput, userId: stri
     values.extra = { ...((current?.extra as Record<string, unknown>) ?? {}), documents };
   }
 
-  // upsert는 intake_id까지 UPDATE하려 해 컬럼 권한에 걸리므로, 있으면 UPDATE·없으면 INSERT.
-  const { data: updated, error } = await supabase
-    .from("intake_tags")
-    .update(values)
-    .eq("intake_id", intakeId)
-    .select("id");
-  if (error) throw new Error(`정리 항목 저장 실패: ${error.message}`);
-  if (updated && updated.length > 0) return;
+  // 새 칸(ADR-051)이 DB에 아직 없으면: 값이 하나라도 있으면 알리고, 모두 비어 있으면 그 칸을 빼고 저장한다
+  const hasNewValue = NEW_TAG_KEYS.some((k) => values[k] !== undefined && values[k] !== null);
+  const withoutNew = () => Object.fromEntries(Object.entries(values).filter(([k]) => !(NEW_TAG_KEYS as readonly string[]).includes(k)));
 
-  const { error: insertError } = await supabase.from("intake_tags").insert({ intake_id: intakeId, ...values });
+  // upsert는 intake_id까지 UPDATE하려 해 컬럼 권한에 걸리므로, 있으면 UPDATE·없으면 INSERT.
+  let { data: updated, error } = await supabase.from("intake_tags").update(values).eq("intake_id", intakeId).select("id");
+  let skippedNew = false;
+  if (isMissingColumn(error)) {
+    // 새 칸이 DB에 없다 — 나머지(국가·사유·발생 연도·서류)는 저장하고, 새 칸 값이 있었다면 못 한 것을 알린다
+    skippedNew = hasNewValue;
+    ({ data: updated, error } = await supabase.from("intake_tags").update(withoutNew()).eq("intake_id", intakeId).select("id"));
+  }
+  if (error) throw new Error(`정리 항목 저장 실패: ${error.message}`);
+  if (updated && updated.length > 0) return { skippedNew };
+
+  let { error: insertError } = await supabase.from("intake_tags").insert({ intake_id: intakeId, ...values });
+  if (isMissingColumn(insertError)) {
+    skippedNew = hasNewValue;
+    ({ error: insertError } = await supabase.from("intake_tags").insert({ intake_id: intakeId, ...withoutNew() }));
+  }
   if (insertError) throw new Error(`정리 항목 저장 실패: ${insertError.message}`);
+  return { skippedNew };
+}
+
+// 목록에서 바로 넣는 기한 날짜 하나 — 최초 결과 통지일(이의신청 기한 계산) 또는 체류 만료일. 다른 칸은 건드리지 않는다 (ADR-060).
+// 반환: missingColumn — DB에 새 칸이 아직 없다(마이그레이션 전)
+export async function setTagDate(
+  intakeId: string,
+  kind: "notice" | "residence",
+  day: string | null,
+  userId: string,
+): Promise<{ missingColumn: boolean }> {
+  if (!isUuid(intakeId)) throw new Error("잘못된 인테이크 ID입니다");
+  const supabase = await createClient();
+  const col = kind === "notice" ? "decision_notified_on" : "residence_expires_on";
+  const values = { [col]: day, tagged_by: userId, tagged_at: new Date().toISOString() };
+  const { data, error } = await supabase.from("intake_tags").update(values).eq("intake_id", intakeId).select("id");
+  if (isMissingColumn(error)) return { missingColumn: true };
+  if (error) throw new Error(`기한 저장 실패: ${error.message}`);
+  if (data && data.length > 0) return { missingColumn: false };
+  const { error: insertError } = await supabase.from("intake_tags").insert({ intake_id: intakeId, ...values });
+  if (isMissingColumn(insertError)) return { missingColumn: true };
+  if (insertError) throw new Error(`기한 저장 실패: ${insertError.message}`);
+  return { missingColumn: false };
+}
+
+// 응답 시트 한 줄(form_row) — 칸이 아직 없거나 값이 없으면 null (ADR-063)
+export async function getFormRow(intakeId: string): Promise<{ h: string; v: string }[] | null> {
+  if (!isUuid(intakeId)) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("intakes").select("form_row").eq("id", intakeId).maybeSingle();
+  if (isMissingColumn(error) || error || !data) return null;
+  const v = (data as { form_row?: unknown }).form_row;
+  if (!Array.isArray(v)) return null;
+  const out = v.flatMap((x) => (x && typeof x === "object" && typeof (x as { h?: unknown }).h === "string" ? [{ h: (x as { h: string }).h, v: typeof (x as { v?: unknown }).v === "string" ? (x as { v: string }).v : "" }] : []));
+  return out.length > 0 ? out : null;
 }
 
 export async function updateWorkflow(intakeId: string, input: WorkflowInput) {
@@ -243,6 +312,22 @@ export function parseTagInput(body: Record<string, unknown>): { value?: TagInput
       return { error: `occurred_year는 비우거나 ${OCCURRED_YEAR_MIN}~${occurredYearMax()} 사이의 연도여야 합니다` };
     }
     value.occurred_year = year;
+  }
+  if (body.procedure_stage !== undefined) {
+    const stage = optionalText(body.procedure_stage);
+    if (stage !== null && !isStage(stage)) return { error: "procedure_stage는 initial|appeal|suit|reapply|other 중 하나이거나 비워야 합니다" };
+    value.procedure_stage = stage as Stage | null;
+  }
+  for (const key of ["decision_notified_on", "residence_expires_on"] as const) {
+    if (body[key] === undefined) continue;
+    const day = optionalText(body[key]);
+    if (day !== null && !/^d{4}-d{2}-d{2}$/.test(day)) return { error: `${key}는 YYYY-MM-DD 날짜이거나 비워야 합니다` };
+    value[key] = day;
+  }
+  if (body.residence_status !== undefined) {
+    const text = optionalText(body.residence_status);
+    if (text !== null && text.length > 60) return { error: "residence_status는 60자 이하여야 합니다" };
+    value.residence_status = text;
   }
   if (body.documents !== undefined) {
     if (!Array.isArray(body.documents) || !body.documents.every(isDocumentKey)) {
@@ -284,6 +369,7 @@ export type IntakeInput = {
   source: Source;
   language: string | null;
   raw_text: string;
+  form_row: { h: string; v: string }[] | null; // 응답 시트 한 줄 (ADR-063)
   is_detained: boolean;
   country: string | null;
   reason: Reason | null;
@@ -370,6 +456,7 @@ export function normalizeIntakes(body: unknown): {
       source: source as Source,
       language: optionalText(r.language),
       raw_text: r.raw_text as string,
+      form_row: parseFormRow(r.form_row),
       is_detained: r.is_detained === true,
       country: optionalText(r.country),
       reason: reason as Reason | null,
@@ -380,23 +467,35 @@ export function normalizeIntakes(body: unknown): {
   return { items, errors };
 }
 
+function parseFormRow(v: unknown): { h: string; v: string }[] | null {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 500) return null;
+  const out: { h: string; v: string }[] = [];
+  for (const x of v) {
+    if (!x || typeof x !== "object") return null;
+    const { h, v: val } = x as { h?: unknown; v?: unknown };
+    if (typeof h !== "string" || typeof val !== "string") return null;
+    out.push({ h: h.slice(0, 1000), v: val.slice(0, 50_000) });
+  }
+  return out;
+}
+
 export async function createIntakes(items: IntakeInput[]) {
   const supabase = await createClient();
 
-  const { data: inserted, error } = await supabase
-    .from("intakes")
-    .insert(
-      items.map(({ case_no, received_at, source, language, raw_text, is_detained, raw_attachments }) => ({
-        case_no,
-        received_at,
-        source,
-        language,
-        raw_text,
-        is_detained,
-        raw_attachments,
-      })),
-    )
-    .select("id, case_no");
+  const rows = (withRow: boolean) =>
+    items.map(({ case_no, received_at, source, language, raw_text, form_row, is_detained, raw_attachments }) => ({
+      case_no,
+      received_at,
+      source,
+      language,
+      raw_text,
+      ...(withRow && form_row ? { form_row } : {}),
+      is_detained,
+      raw_attachments,
+    }));
+  let { data: inserted, error } = await supabase.from("intakes").insert(rows(true)).select("id, case_no");
+  // form_row 칸이 아직 DB에 없으면(마이그레이션 전) 그 칸 없이 저장한다 — 응답 화면은 원문 줄로 읽는다 (ADR-063)
+  if (isMissingColumn(error)) ({ data: inserted, error } = await supabase.from("intakes").insert(rows(false)).select("id, case_no"));
 
   if (error) throw new Error(`인테이크 저장 실패: ${error.message}`);
 

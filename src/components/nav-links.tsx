@@ -73,8 +73,8 @@ const ICONS: Record<string, ReactNode> = {
 };
 
 export const NAV = [
-  { href: "/mine", label: "담당 사건" },
   { href: "/dashboard", label: "대시보드" },
+  { href: "/mine", label: "담당 사건" },
   { href: "/import", label: "확인 대기" },
   { href: "/similar", label: "접수 사건" },
   { href: "/needs-info", label: "보완 요청" },
@@ -121,12 +121,19 @@ export function NavLinks({ mineCount, needsInfoCount }: { mineCount?: number; ne
   );
 }
 
-export function SettingsLink() {
+export function SettingsLink({ pending = 0 }: { pending?: number }) {
   const active = isActive(usePathname(), "/settings");
   return (
     <Link href="/settings" aria-current={active ? "page" : undefined} className={`${item} ${active ? on : off}`}>
       {ICONS["/settings"]}
       설정
+      {/* 관리자에게만: 승인을 기다리는 가입 신청 수 (ADR-065) */}
+      {pending > 0 && (
+        <span className="ml-auto rounded-full bg-danger px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white" title={`가입 승인 대기 ${pending}건`}>
+          <span className="sr-only">가입 승인 대기 </span>
+          {pending}
+        </span>
+      )}
     </Link>
   );
 }

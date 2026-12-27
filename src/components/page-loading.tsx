@@ -6,16 +6,23 @@ const bar = "rounded bg-gray-200/80 animate-pulse motion-reduce:animate-none";
 
 export function PageLoading({
   label = "불러오는 중",
+  message,
   variant = "list",
   className = "",
 }: {
   label?: string;
+  message?: string; // 눈에 보이는 안내 문장 — 오래 걸리는 화면에서 기다려 달라고 알릴 때. 글자가 밝았다 어두워지게 깜빡인다
   variant?: "list" | "cards" | "form";
   className?: string;
 }) {
   return (
     <div role="status" aria-live="polite" className={`space-y-5 ${className}`}>
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{message ?? label}</span>
+      {message && (
+        <p aria-hidden className="animate-pulse text-sm font-medium text-ink-soft motion-reduce:animate-none">
+          {message}
+        </p>
+      )}
       <div aria-hidden className="space-y-5">
         <div className="space-y-2">
           <div className={`${bar} h-6 w-48`} />
